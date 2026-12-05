@@ -10,6 +10,31 @@ from cash_ledger.ledger import Ledger, ValidationError
 
 
 class RevisionTests(unittest.TestCase):
+    def test_zeroed_sale_adjusts_later_cash_and_excludes_its_weight_from_revision(self):
+        sold_on = date(2026, 11, 25)
+        corrected_on = sold_on + timedelta(days=4)
+        with TemporaryDirectory() as temporary:
+            ledger = Ledger(Path(temporary) / "dnevnik.sqlite3")
+            sale = {"marker": "1", "contract": "123", "interest": "40", "principal": "100", "gold": "5"}
+            ledger.save(sold_on, sale)
+            ledger.save(corrected_on, {"income": "25"})
+            operation_id = ledger.day(sold_on).operation_ids[0]["contracts"]
+            original = ledger.read_operation(sold_on, "contracts", operation_id)
+            self.assertEqual(ledger.day(corrected_on).carried_cash, 14000)
+            self.assertEqual(ledger.day(corrected_on).summary["cash"], 16500)
+            self.assertEqual(ledger.revision_totals(corrected_on)["profit"], 4000)
+
+            ledger.edit(sold_on, "contracts", operation_id, {**sale, "interest": "0"}, original)
+            self.assertEqual(ledger.day(corrected_on).summary["cash"], 12500)
+            self.assertEqual(ledger.revision_totals(corrected_on)["sold_gold"], 500)
+
+            original = ledger.read_operation(sold_on, "contracts", operation_id)
+            ledger.edit(sold_on, "contracts", operation_id, {**sale, "interest": "0", "principal": "0"}, original)
+            self.assertEqual(ledger.day(corrected_on).carried_cash, 0)
+            self.assertEqual(ledger.day(corrected_on).summary["cash"], 2500)
+            self.assertEqual(ledger.revision_totals(corrected_on)["profit"], 0)
+            self.assertEqual(ledger.revision_totals(corrected_on)["sold_gold"], 0)
+
     def test_active_period_summary_keeps_exact_cash_and_separates_sold_weights(self):
         close = date(2026, 11, 25)
         earlier = close - timedelta(days=1)

@@ -547,13 +547,17 @@ class Ledger:
     def _revision_totals(db: sqlite3.Connection, day: date) -> dict[str, int]:
         params = {"day": day.isoformat(), "sale": SALE}
         totals = dict(db.execute("""
-            WITH contracts_totals AS (
-                SELECT COALESCE(SUM(interest), 0) AS profit,
-                       COALESCE(SUM(weight) FILTER (WHERE marker = :sale AND weight_kind = 'gold'), 0) AS sold_gold,
-                       COALESCE(SUM(weight) FILTER (WHERE marker = :sale AND weight_kind = 'newGold'), 0) AS sold_new_gold,
-                       COALESCE(SUM(weight) FILTER (WHERE marker = :sale AND weight_kind = 'silver'), 0) AS sold_silver,
-                       COALESCE(SUM(weight) FILTER (WHERE marker = :sale AND weight_kind = 'newSilver'), 0) AS sold_new_silver
+            WITH period_contracts AS (
+                SELECT interest, weight_kind, weight,
+                       marker = :sale AND (interest > 0 OR principal > 0) AS active_sale
                 FROM contracts WHERE day <= :day
+            ), contracts_totals AS (
+                SELECT COALESCE(SUM(interest), 0) AS profit,
+                       COALESCE(SUM(weight) FILTER (WHERE active_sale AND weight_kind = 'gold'), 0) AS sold_gold,
+                       COALESCE(SUM(weight) FILTER (WHERE active_sale AND weight_kind = 'newGold'), 0) AS sold_new_gold,
+                       COALESCE(SUM(weight) FILTER (WHERE active_sale AND weight_kind = 'silver'), 0) AS sold_silver,
+                       COALESCE(SUM(weight) FILTER (WHERE active_sale AND weight_kind = 'newSilver'), 0) AS sold_new_silver
+                FROM period_contracts
             ), cash_totals AS (
                 SELECT COALESCE(SUM(income), 0) AS income, COALESCE(SUM(cost), 0) AS cost
                 FROM cash_movements WHERE day <= :day
