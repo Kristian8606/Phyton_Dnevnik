@@ -8,6 +8,7 @@ ApplicationWindow {
     required property QtObject controller
     required property QtObject preferences
     required property QtObject updates
+    required property QtObject windowClicks
     visible: true
     property bool testMode: false
     property bool sessionEnabled: false
@@ -176,6 +177,21 @@ ApplicationWindow {
         onActivated: {
             navigationTabs.setCurrentIndex(0)
             numberSearch.open()
+        }
+    }
+
+    Connections {
+        target: win.windowClicks
+        function onClicked(position) {
+            const note = operations.expandedNote
+            if (!note || operations.itemAtIndex(note.row)?.containsNote(position))
+                return
+
+            // Let the clicked control update the note before dismissing it.
+            Qt.callLater(() => {
+                if (operations.expandedNote === note)
+                    operations.expandedNote = null
+            })
         }
     }
 
@@ -777,6 +793,11 @@ ApplicationWindow {
                                 width: operations.width
                                 height: operationRow.height + notePanel.height
 
+                                function containsNote(scenePosition) {
+                                    return notePanel.active && notePanel.contains(
+                                        notePanel.mapFromItem(null, scenePosition.x, scenePosition.y))
+                                }
+
                                 Row {
                                     id: operationRow
                                     height: cells.reduce((tallest, cell, index) => {
@@ -913,7 +934,10 @@ ApplicationWindow {
                                                     padding: 0
                                                     quiet: true
                                                     text: "×"
-                                                    Accessible.name: qsTr("Затвори")
+                                                    Accessible.name: qsTr("Бързо прибиране")
+                                                    ToolTip.visible: hovered
+                                                    ToolTip.delay: 400
+                                                    ToolTip.text: Accessible.name
                                                     onClicked: operations.expandedNote = null
                                                 }
                                             }

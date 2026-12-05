@@ -700,13 +700,17 @@ class DesktopTests(unittest.TestCase):
                 window.resize(1150, 650)
                 app.processEvents()
 
-                def click_note(key):
-                    cell = visual_item(root, f"saved_0_{key}")
-                    button = cell.childItems()[-1].childItems()[-1]
-                    point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+                def click(point):
                     QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                                      point.toPoint())
                     QTest.qWait(30)
+
+                def click_item(item):
+                    click(item.mapToScene(QPointF(item.width() / 2, item.height() / 2)))
+
+                def click_note(key):
+                    cell = visual_item(root, f"saved_0_{key}")
+                    click_item(cell.childItems()[-1].childItems()[-1])
 
                 next_row = visual_item(root, "saved_1_contract")
                 compact_y = next_row.mapToScene(QPointF()).y()
@@ -720,6 +724,34 @@ class DesktopTests(unittest.TestCase):
                 self.assertLess(expanded.mapToScene(QPointF(0, expanded.height())).y(),
                                 next_row.mapToScene(QPointF()).y())
 
+                click_item(expanded)
+                self.assertEqual(visual_item(root, "expandedOperationNote").property("text"), gold_note)
+                select_start = expanded.mapToScene(QPointF(3, 8)).toPoint()
+                select_end = expanded.mapToScene(QPointF(140, 8)).toPoint()
+                QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, select_start)
+                QTest.mouseMove(window, select_end)
+                QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, select_end)
+                QTest.qWait(30)
+                self.assertTrue(expanded.property("selectedText"))
+
+                click(next_row.mapToScene(QPointF(10, next_row.height() + 30)))
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
+                self.assertEqual(next_row.mapToScene(QPointF()).y(), compact_y)
+
+                click_note("gold")
+                draft = visual_item(root, "entry_interest")
+                click_item(draft)
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
+                self.assertTrue(draft.hasActiveFocus())
+
+                click_note("gold")
+                click_item(visual_item(root, "statisticsTab"))
+                self.assertTrue(visual_item(root, "statisticsScreen").isVisible())
+                window.findChild(QObject, "navigationTabs").setProperty("currentIndex", 0)
+                QTest.qWait(30)
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
+
+                click_note("gold")
                 click_note("income")
                 self.assertEqual(visual_item(root, "expandedOperationNote").property("text"), "Зареждане")
                 click_note("income")
@@ -727,11 +759,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(next_row.mapToScene(QPointF()).y(), compact_y)
 
                 click_note("gold")
-                close_note = visual_item(root, "collapseOperationNote")
-                point = close_note.mapToScene(QPointF(close_note.width() / 2, close_note.height() / 2))
-                QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                                 point.toPoint())
-                QTest.qWait(30)
+                click_item(visual_item(root, "collapseOperationNote"))
                 self.assertIsNone(visual_item(root, "expandedOperationNote"))
 
                 click_note("gold")

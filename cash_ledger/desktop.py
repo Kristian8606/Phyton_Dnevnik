@@ -5,8 +5,9 @@ from datetime import date, timedelta
 from pathlib import Path
 import sqlite3
 
-from PySide6.QtCore import QByteArray, Property, QAbstractListModel, QLocale, QModelIndex, QObject, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QFont, QFontMetrics
+from PySide6.QtCore import (QAbstractListModel, QByteArray, QEvent, QLocale, QModelIndex, QObject,
+                            QPointF, Property, Qt, QTimer, QUrl, Signal, Slot)
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
@@ -566,6 +567,28 @@ class LedgerWindow(QObject):
         message = localized("Архивът е възстановен. Предишната база е запазена в {filename}.").format(filename=safety.name)
         return {"ok": True, "message": f"{message} {refresh_error}".strip()}
 
+class WindowClicks(QObject):
+    clicked = Signal(QPointF)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._pressed_at = None
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._pressed_at = event.position()
+        elif self._pressed_at is not None and kind in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease):
+            position = event.position()
+            if (position - self._pressed_at).manhattanLength() > QGuiApplication.styleHints().startDragDistance():
+                self._pressed_at = None
+            elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+                self._pressed_at = None
+                self.clicked.emit(position)
+        return False
+
+
 def make_window(database: Path, *, demo: bool = False, preferences: Preferences | None = None,
                 session_enabled: bool = False, visible: bool = True,
                 is_administrator: bool = False, verify_admin=None,
@@ -582,14 +605,18 @@ def make_window(database: Path, *, demo: bool = False, preferences: Preferences 
     preferences.languageChanged.connect(engine.retranslate)
     preferences.languageChanged.connect(controller.refreshLanguage)
     updates = WindowsUpdates(database.parent / "updates", engine)
+    window_clicks = WindowClicks(engine)
     engine.setInitialProperties({
         "controller": controller,
         "preferences": preferences,
         "updates": updates,
+        "windowClicks": window_clicks,
         "testMode": demo,
         "sessionEnabled": session_enabled,
         "activeUsername": active_username,
         "visible": visible,
     })
     engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("Main.qml"))))
+    if engine.rootObjects():
+        engine.rootObjects()[0].installEventFilter(window_clicks)
     return engine, controller
