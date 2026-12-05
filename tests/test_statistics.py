@@ -9,6 +9,43 @@ from cash_ledger.ledger import Ledger
 
 
 class StatisticsTests(unittest.TestCase):
+    def test_revision_statistics_keep_each_closing_date_and_forecast_the_open_period(self):
+        june_close = date(2026, 6, 23)
+        july_close = date(2026, 7, 26)
+        august_close = date(2026, 8, 24)
+        today = date(2026, 9, 3)
+        with TemporaryDirectory() as temporary:
+            ledger = Ledger(Path(temporary) / "dnevnik.sqlite3")
+            ledger.save(date(2026, 6, 1), {"contract": "1", "interest": "600", "principal": "1000"})
+            ledger.close_revision(ledger.revision_snapshot(june_close))
+            ledger.save(june_close, {"marker": "1", "contract": "2", "interest": "100", "principal": "500", "gold": "5"})
+            ledger.save(july_close, {"contract": "3", "interest": "230", "principal": "100"})
+            ledger.close_revision(ledger.revision_snapshot(july_close))
+            ledger.save(july_close, {"marker": "1", "contract": "4", "interest": "290", "principal": "100"})
+            ledger.close_revision(ledger.revision_snapshot(august_close))
+            ledger.save(today, {"contract": "5", "interest": "100", "principal": "200"})
+
+            result = ledger.revision_statistics(2026, today)
+            self.assertEqual([period.end for period in result.periods], [june_close, july_close, august_close, today])
+            self.assertEqual([period.profit for period in result.periods], [60000, 33000, 29000, 10000])
+            self.assertEqual([period.days for period in result.periods], [23, 33, 29, 10])
+            self.assertEqual(result.periods[1].sales, {"gold": (10000, 500)})
+            self.assertTrue(result.periods[-1].active)
+            self.assertEqual(result.forecast.end, date(2026, 9, 24))
+            self.assertEqual(result.forecast.profit, 31000)
+
+            archive = ledger.close_revision(ledger.revision_snapshot(today))
+            copied = Ledger(archive).revision_statistics(2026, today)
+            self.assertEqual([period.profit for period in copied.periods], [60000, 33000, 29000, 10000, 0])
+            self.assertEqual(copied.periods[0].start, date(2026, 6, 1))
+            self.assertIsNone(copied.forecast)
+
+            ledger.save(today, {"contract": "6", "interest": "12", "principal": "10"})
+            ledger.close_revision(ledger.revision_snapshot(today))
+            same_day = Ledger(archive).revision_statistics(2026, today).periods[-3:]
+            self.assertEqual([(period.end, period.profit) for period in same_day],
+                             [(today, 10000), (today, 1200), (today, 0)])
+
     def test_correcting_only_interest_removes_it_from_profit_and_keeps_principal_in_cash(self):
         sold_on = date(2026, 11, 29)
         corrected_on = date(2026, 12, 3)
@@ -91,6 +128,7 @@ class StatisticsTests(unittest.TestCase):
             original.save(day, {"income": "200"})
             original.close_revision(original.revision_snapshot(day))
             with closing(sqlite3.connect(original_path)) as db, db:
+                db.execute("DROP TABLE revision_starts")
                 db.execute("DROP TABLE revision_monthly_profit")
                 db.execute("DROP TABLE revision_monthly_sales")
                 db.execute("PRAGMA user_version = 2")
@@ -116,6 +154,7 @@ class StatisticsTests(unittest.TestCase):
             legacy.save(day, {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"})
             legacy.close_revision(legacy.revision_snapshot(day))
             with closing(sqlite3.connect(legacy.path)) as db, db:
+                db.execute("DROP TABLE revision_starts")
                 db.execute("DROP TABLE revision_monthly_profit")
                 db.execute("PRAGMA user_version = 3")
 
@@ -125,6 +164,10 @@ class StatisticsTests(unittest.TestCase):
             self.assertIsNone(statistics.incomplete_sales_through)
             self.assertEqual(statistics.incomplete_profit_through, "2026-08")
             self.assertEqual(statistics.sales[7], {"gold": (4000, 500)})
+            archived = ledger.revision_statistics(2026, day).periods[0]
+            self.assertEqual(archived.profit, 4000)
+            self.assertIsNone(archived.days)
+            self.assertEqual(archived.sales, {"gold": (4000, 500)})
 
 
 if __name__ == "__main__":

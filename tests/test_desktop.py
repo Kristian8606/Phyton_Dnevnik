@@ -63,7 +63,9 @@ class DesktopTests(unittest.TestCase):
             ledger.save(today, {"marker": "1", "contract": "14", "interest": "8", "principal": "20", "newSilver": "3,5"})
             ledger.save(today, {"marker": "1", "contract": "12", "interest": "18", "principal": "90"})
             ledger.save(today, {"contract": "15", "interest": "15", "principal": "50", "income": "200"})
-            ledger.save(date(today.year - 1, 12, 31), {"contract": "17", "interest": "30", "principal": "50"})
+            prior_year_end = date(today.year - 1, 12, 31)
+            ledger.save(prior_year_end, {"contract": "17", "interest": "30", "principal": "50"})
+            ledger.close_revision(ledger.revision_snapshot(prior_year_end))
             engine, controller = make_window(path)
             window = engine.rootObjects()[0]
             try:

@@ -220,6 +220,42 @@ class LedgerWindow(QObject):
         return {"ok": True, "firstYear": min(first_year, today.year), "year": year,
                 "months": months, "partial": any(m["incompleteSales"] or m["incompleteProfit"] for m in months)}
 
+    @Slot(int, result="QVariantMap")
+    def periodStatistics(self, year):
+        today = date.today()
+        year = min(max(year, 1), today.year)
+        try:
+            statistics = self._ledger.revision_statistics(year, today)
+        except sqlite3.Error as error:
+            return {"ok": False, "message": localized(STORE_ERROR) + str(error)}
+        locale = QLocale("en_GB" if language() == "en" else "bg_BG")
+        periods = []
+        categories = (*WEIGHTS, "other")
+        for period in statistics.periods:
+            profit = {kind: period.sales.get(kind, (0, 0))[0] for kind in categories}
+            weight = {kind: period.sales.get(kind, (0, 0))[1] for kind in WEIGHTS}
+            profit["total"] = period.profit
+            profit["dailyAverage"] = ((2 * period.profit + period.days) // (2 * period.days)) if period.days else None
+            weight["totalGold"] = weight["gold"] + weight["newGold"]
+            weight["totalSilver"] = weight["silver"] + weight["newSilver"]
+            end_text = period.end.strftime("%d.%m.%Y")
+            periods.append({
+                "range": f"{period.start:%d.%m.%Y} – {end_text}" if period.start else end_text,
+                "shortName": locale.standaloneMonthName(period.end.month, QLocale.FormatType.ShortFormat),
+                "date": period.end.strftime("%d.%m"),
+                "active": period.active,
+                "profit": profit,
+                "weight": weight,
+                "partial": not period.complete_sales or period.days is None,
+            })
+        forecast = statistics.forecast
+        return {
+            "ok": True, "firstYear": statistics.first_year, "periods": periods,
+            "partial": any(period["partial"] for period in periods),
+            "forecast": {"date": forecast.end.strftime("%d.%m.%Y"), "profit": forecast.profit,
+                         "days": forecast.period_days} if forecast is not None else {},
+        }
+
     @Property(str, notify=changed)
     def dateIso(self):
         return self._day.isoformat()

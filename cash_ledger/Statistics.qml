@@ -10,11 +10,13 @@ Item {
     required property bool dark
     required property var tones
     readonly property int todayYear: controller ? Number(controller.todayIso.slice(0, 4)) : 2026
-    readonly property int todayMonth: controller ? Number(controller.todayIso.slice(5, 7)) - 1 : 0
     property int selectedYear: todayYear
-    property int selectedMonth: todayMonth
+    property int selectedPeriod: 0
+    property int pageStart: 0
     property var report: ({})
-    readonly property var months: report.months || []
+    readonly property var allPeriods: report.periods || []
+    readonly property var periods: allPeriods.slice(pageStart, pageStart + 12)
+    readonly property int lastPage: Math.max(0, allPeriods.length - 12)
     readonly property string grams: qsTr("г")
     readonly property color oldGold: dark ? "#e5aa66" : "#b87635"
     readonly property color newGold: dark ? "#f2cb87" : "#dcb26e"
@@ -23,7 +25,7 @@ Item {
     readonly property color electronics: dark ? "#8fcbba" : "#4b8a7b"
     readonly property color totalWeight: dark ? "#c4abf5" : "#795caa"
     readonly property color dailyAverage: dark ? "#81cfc2" : "#3e897c"
-    readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 360) / 2)) : 0
+    readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 440) / 2)) : 0
 
     component YearStep: Rectangle {
         required property string symbol
@@ -38,14 +40,27 @@ Item {
         }
     }
 
-    function reload() {
+    function reload(reset) {
         if (!controller || !visible)
             return
-        report = controller.salesStatistics(selectedYear)
+        const previousCount = allPeriods.length
+        const atEnd = pageStart === lastPage
+        report = controller.periodStatistics(selectedYear)
         if (report.ok && selectedYear < report.firstYear) {
             selectedYear = report.firstYear
-            report = controller.salesStatistics(selectedYear)
+            report = controller.periodStatistics(selectedYear)
         }
+        if (reset || (atEnd && previousCount !== allPeriods.length))
+            showPage(lastPage)
+        else {
+            pageStart = Math.min(pageStart, lastPage)
+            selectedPeriod = Math.max(0, Math.min(selectedPeriod, periods.length - 1))
+        }
+    }
+
+    function showPage(start) {
+        pageStart = Math.min(lastPage, Math.max(0, start))
+        selectedPeriod = Math.max(0, periods.length - 1)
     }
 
     onVisibleChanged: reload()
@@ -96,9 +111,7 @@ Item {
                 }
                 onValueModified: {
                     view.selectedYear = value
-                    if (value === view.todayYear && view.selectedMonth > view.todayMonth)
-                        view.selectedMonth = view.todayMonth
-                    view.reload()
+                    view.reload(true)
                 }
                 background: Rectangle {
                     radius: 10
@@ -108,9 +121,53 @@ Item {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            visible: view.periods.length > 0
+            Label {
+                text: view.periods[view.selectedPeriod]?.range || ""
+                color: view.tones.muted
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+            }
+            Button {
+                visible: view.lastPage > 0
+                enabled: view.pageStart > 0
+                text: "‹"
+                Accessible.name: qsTr("По-ранни ревизии")
+                onClicked: view.showPage(view.pageStart - 12)
+            }
+            Button {
+                visible: view.lastPage > 0
+                enabled: view.pageStart < view.lastPage
+                text: "›"
+                Accessible.name: qsTr("По-късни ревизии")
+                onClicked: view.showPage(view.pageStart + 12)
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: Boolean(view.report.forecast?.date)
+            wrapMode: Text.WordWrap
+            color: view.tones.accent
+            text: view.report.forecast?.date
+                ? qsTr("Прогноза до %1 · %2 €").arg(view.report.forecast.date).arg(
+                      (view.report.forecast.profit / 100).toLocaleString(Qt.locale(view.localeName), "f", 2))
+                : ""
+            ToolTip.visible: forecastHover.hovered
+            ToolTip.text: qsTr("Дневната средна печалба за текущия период, умножена по %1 дни според последните ревизии.")
+                .arg(view.report.forecast?.days || 0)
+            HoverHandler { id: forecastHover }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: view.report.ok === true && view.allPeriods.length === 0
+            text: qsTr("Няма приключени ревизии през тази година.")
+            color: view.tones.muted
+        }
         Label {
             visible: Boolean(view.report.ok && view.report.partial)
-            text: qsTr("* Месеци с непълни данни от по-стари ревизии.")
+            text: qsTr("Тире обозначава показател без запазена разбивка от стара ревизия.")
             color: view.tones.muted
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
@@ -127,6 +184,7 @@ Item {
             id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: view.periods.length > 0
             contentWidth: availableWidth
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -140,18 +198,18 @@ Item {
                     objectName: "statisticsOverview"
                     overview: true
                     extraPlotHeight: view.extraPlotHeight
-                    heading: qsTr("Обща месечна печалба")
+                    heading: qsTr("Обща печалба по ревизии")
                     unit: "€"
                     secondaryUnit: qsTr("€/ден")
                     localeName: view.localeName
-                    months: view.months
-                    selectedMonth: view.selectedMonth
+                    periods: view.periods
+                    selectedPeriod: view.selectedPeriod
                     tones: view.tones
                     series: [
                         {key: "total", color: view.tones.accent, label: qsTr("Общо")},
                         {key: "dailyAverage", secondary: true, color: view.dailyAverage, label: qsTr("Средно на ден")}
                     ]
-                    onMonthChosen: index => view.selectedMonth = index
+                    onPeriodChosen: index => view.selectedPeriod = index
                 }
                 GridLayout {
                     Layout.fillWidth: true
@@ -162,52 +220,55 @@ Item {
 
                     SalesChart {
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         objectName: "statisticsGold"
                         heading: qsTr("Злато")
                         extraPlotHeight: view.extraPlotHeight
                         unit: "€"
                         secondaryUnit: view.grams
                         localeName: view.localeName
-                        months: view.months
-                        selectedMonth: view.selectedMonth
+                        periods: view.periods
+                        selectedPeriod: view.selectedPeriod
                         tones: view.tones
                         series: [
                             {key: "gold", color: view.oldGold, label: qsTr("Старо")},
                             {key: "newGold", color: view.newGold, label: qsTr("Ново")},
                             {key: "totalGold", measure: "weight", secondary: true, color: view.totalWeight, label: qsTr("Грамаж")}
                         ]
-                        onMonthChosen: index => view.selectedMonth = index
+                        onPeriodChosen: index => view.selectedPeriod = index
                     }
                     SalesChart {
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         objectName: "statisticsSilver"
                         heading: qsTr("Сребро")
                         extraPlotHeight: view.extraPlotHeight
                         unit: "€"
                         secondaryUnit: view.grams
                         localeName: view.localeName
-                        months: view.months
-                        selectedMonth: view.selectedMonth
+                        periods: view.periods
+                        selectedPeriod: view.selectedPeriod
                         tones: view.tones
                         series: [
                             {key: "silver", color: view.oldSilver, label: qsTr("Старо")},
                             {key: "newSilver", color: view.newSilver, label: qsTr("Ново")},
                             {key: "totalSilver", measure: "weight", secondary: true, color: view.totalWeight, label: qsTr("Грамаж")}
                         ]
-                        onMonthChosen: index => view.selectedMonth = index
+                        onPeriodChosen: index => view.selectedPeriod = index
                     }
                     SalesChart {
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         objectName: "statisticsElectronics"
                         heading: qsTr("Техника и GSM-и")
                         extraPlotHeight: view.extraPlotHeight
                         unit: "€"
                         localeName: view.localeName
-                        months: view.months
-                        selectedMonth: view.selectedMonth
+                        periods: view.periods
+                        selectedPeriod: view.selectedPeriod
                         tones: view.tones
-                        series: [{key: "other", color: view.electronics, label: view.months[view.selectedMonth]?.name || ""}]
-                        onMonthChosen: index => view.selectedMonth = index
+                        series: [{key: "other", color: view.electronics, label: qsTr("Общо")}]
+                        onPeriodChosen: index => view.selectedPeriod = index
                     }
                 }
             }

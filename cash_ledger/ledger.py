@@ -3,7 +3,7 @@
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import errno
 from itertools import zip_longest
 import os
@@ -145,12 +145,19 @@ CREATE TABLE IF NOT EXISTS revision_monthly_profit (
     PRIMARY KEY (revision_id, month)
 )
 """
-DATABASE_VERSION = 4
+REVISION_START_SCHEMA = """
+CREATE TABLE IF NOT EXISTS revision_starts (
+    revision_id INTEGER PRIMARY KEY REFERENCES revisions(id),
+    day TEXT NOT NULL
+)
+"""
+DATABASE_VERSION = 5
 DATABASE_TABLES = {
     1: ("settings", *BLOCKS),
     2: ("settings", *BLOCKS, "revisions"),
     3: ("settings", *BLOCKS, "revisions", "revision_monthly_sales"),
     4: ("settings", *BLOCKS, "revisions", "revision_monthly_sales", "revision_monthly_profit"),
+    5: ("settings", *BLOCKS, "revisions", "revision_monthly_sales", "revision_monthly_profit", "revision_starts"),
 }
 ACTIVE_SALE_SQL = "marker = :sale AND (interest > 0 OR principal > 0)"
 MONTHLY_SALES_SQL = f"""
@@ -233,6 +240,31 @@ class YearlyStatistics:
     profit: list[int]
     incomplete_sales_through: str | None
     incomplete_profit_through: str | None
+
+
+@dataclass(frozen=True)
+class RevisionPeriod:
+    start: date | None
+    end: date
+    days: int | None
+    profit: int
+    sales: dict[str, tuple[int | None, int]]
+    active: bool = False
+    complete_sales: bool = True
+
+
+@dataclass(frozen=True)
+class ProfitForecast:
+    end: date
+    profit: int
+    period_days: int
+
+
+@dataclass(frozen=True)
+class RevisionStatistics:
+    first_year: int
+    periods: list[RevisionPeriod]
+    forecast: ProfitForecast | None
 
 
 @dataclass(frozen=True)
@@ -372,6 +404,15 @@ def _schema_signature(db: sqlite3.Connection) -> list[tuple]:
     )]
 
 
+def _first_operation_on_or_before(db: sqlite3.Connection, last: str) -> date | None:
+    first = db.execute(
+        "SELECT min(day) FROM (" +
+        " UNION ALL ".join(f"SELECT min(day) AS day FROM {block} WHERE day <= :last" for block in BLOCKS) +
+        ")", {"last": last}
+    ).fetchone()[0]
+    return date.fromisoformat(first) if first else None
+
+
 def _convert_opening_cash(db: sqlite3.Connection) -> None:
     """Upgrade a v1 balance in place while keeping old archive schemas readable."""
     opening = db.execute("SELECT opening_cash FROM settings WHERE singleton = 1").fetchone()[0]
@@ -444,7 +485,8 @@ class Ledger:
                 db.execute("PRAGMA journal_mode = WAL")
                 db.executescript(
                     "BEGIN IMMEDIATE;\n" + SCHEMA + REVISION_SCHEMA + ";\n" + REVISION_SALES_SCHEMA + ";\n" +
-                    REVISION_PROFIT_SCHEMA + f";\nPRAGMA user_version = {DATABASE_VERSION};\nCOMMIT;"
+                    REVISION_PROFIT_SCHEMA + ";\n" + REVISION_START_SCHEMA +
+                    f";\nPRAGMA user_version = {DATABASE_VERSION};\nCOMMIT;"
                 )
             elif version not in DATABASE_TABLES:
                 raise sqlite3.DatabaseError(localized("Тази версия на базата данни изисква по-нова програма."))
@@ -453,6 +495,7 @@ class Ledger:
                 db.execute(REVISION_SCHEMA)
                 db.execute(REVISION_SALES_SCHEMA)
                 db.execute(REVISION_PROFIT_SCHEMA)
+                db.execute(REVISION_START_SCHEMA)
                 db.execute(f"PRAGMA user_version = {DATABASE_VERSION}")
                 _convert_opening_cash(db)
 
@@ -703,6 +746,74 @@ class Ledger:
             """).fetchone()
         return YearlyStatistics(months, profit, incomplete_sales, incomplete_profit)
 
+    def revision_statistics(self, year: int, today: date) -> RevisionStatistics:
+        first, last = date(year, 1, 1).isoformat(), date(year, 12, 31).isoformat()
+        periods: list[RevisionPeriod] = []
+        forecast = None
+        with self._connection() as db:
+            db.execute("BEGIN")
+            revisions = db.execute("""
+                SELECT r.*, s.day AS first_operation FROM revisions r
+                LEFT JOIN revision_starts s ON s.revision_id = r.id
+                ORDER BY r.id
+            """).fetchall()
+            sales = defaultdict(dict)
+            for row in db.execute("""
+                SELECT s.revision_id, s.category, SUM(s.profit) AS profit, SUM(s.weight) AS weight
+                FROM revision_monthly_sales s JOIN revisions r ON r.id = s.revision_id
+                WHERE r.day BETWEEN ? AND ?
+                GROUP BY s.revision_id, s.category
+            """, (first, last)):
+                sales[row["revision_id"]][row["category"]] = (row["profit"], row["weight"])
+            closing_days = [date.fromisoformat(revision["day"]) for revision in revisions]
+            for index, (revision, end) in enumerate(zip(revisions, closing_days)):
+                if end.year != year:
+                    continue
+                start = closing_days[index - 1] if index else None
+                if start is not None:
+                    days = max(1, (end - start).days)
+                elif revision["first_operation"]:
+                    start = date.fromisoformat(revision["first_operation"])
+                    days = (end - start).days + 1
+                else:
+                    days = None
+                breakdown = sales.get(revision["id"])
+                complete_sales = breakdown is not None
+                if not complete_sales:
+                    breakdown = {kind: (None, revision[column]) for kind, column in zip(WEIGHTS, REVISION_FIELDS[1:5])}
+                    breakdown["other"] = (None, 0)
+                else:
+                    breakdown = {kind: amounts for kind, amounts in breakdown.items() if any(amounts)}
+                periods.append(RevisionPeriod(start, end, days, revision["profit"], breakdown,
+                                              complete_sales=complete_sales))
+
+            if year == today.year and (not closing_days or closing_days[-1] <= today):
+                last_close = closing_days[-1] if closing_days else None
+                start = last_close or _first_operation_on_or_before(db, today.isoformat())
+                days = max(1, (today - start).days + (last_close is None)) if start is not None else None
+                params = {"first": date.min.isoformat(), "last": today.isoformat(), "sale": SALE}
+                active_sales = {
+                    row["category"]: (row["profit"], row["weight"])
+                    for row in db.execute(f"""
+                        SELECT category, SUM(profit) AS profit, SUM(weight) AS weight
+                        FROM ({MONTHLY_SALES_SQL}) GROUP BY category
+                    """, params)
+                    if row["profit"] or row["weight"]
+                }
+                profit = db.execute(f"SELECT COALESCE(SUM(profit), 0) FROM ({MONTHLY_PROFIT_SQL})", params).fetchone()[0]
+                periods.append(RevisionPeriod(start, today, days, profit, active_sales, active=True))
+
+                distinct_days = list(dict.fromkeys(closing_days))[-4:]
+                if last_close and last_close < today and len(distinct_days) >= 2:
+                    durations = sorted((end - begin).days for begin, end in zip(distinct_days, distinct_days[1:]))
+                    middle = len(durations) // 2
+                    typical = (durations[middle] + durations[(len(durations) - 1) // 2] + 1) // 2
+                    if typical > days and last_close.toordinal() + typical <= date.max.toordinal():
+                        projected = (2 * profit * typical + days) // (2 * days)
+                        forecast = ProfitForecast(last_close + timedelta(days=typical), projected, typical)
+        first_year = closing_days[0].year if closing_days else today.year
+        return RevisionStatistics(first_year, periods, forecast)
+
     @staticmethod
     def _record_closed_period(db: sqlite3.Connection, current: RevisionSnapshot, closed_at: datetime) -> None:
         day = current.day.isoformat()
@@ -713,6 +824,9 @@ class Ledger:
             (day, closed_at.isoformat(timespec="seconds"), current.operation_count,
              *(current.totals[key] for key in REVISION_FIELDS)),
         ).lastrowid
+        first_operation = _first_operation_on_or_before(db, day)
+        if first_operation is not None:
+            db.execute("INSERT INTO revision_starts VALUES (?, ?)", (revision_id, first_operation.isoformat()))
         params = {"revision": revision_id, "first": date.min.isoformat(), "last": day, "sale": SALE}
         db.execute(f"""
             INSERT INTO revision_monthly_sales (revision_id, month, category, profit, weight)

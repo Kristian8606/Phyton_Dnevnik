@@ -7,14 +7,14 @@ Rectangle {
     required property string heading
     required property string unit
     required property string localeName
-    required property var months
+    required property var periods
     required property var series
     required property var tones
-    required property int selectedMonth
+    required property int selectedPeriod
     property string secondaryUnit: ""
     property bool overview: false
     property real extraPlotHeight: 0
-    signal monthChosen(int index)
+    signal periodChosen(int index)
 
     radius: 16
     color: tones.paper
@@ -22,17 +22,16 @@ Rectangle {
     implicitHeight: content.implicitHeight + 24
 
     readonly property bool hasSecondary: series.some(item => item.secondary)
+    readonly property int labelSpace: 32 + series.length * 12
     readonly property var limits: {
         let primary = 0
         let secondary = 0
-        for (const month of months) {
-            if (month.future)
-                continue
+        for (const period of periods) {
             for (const item of series) {
                 if (item.secondary)
-                    secondary = Math.max(secondary, value(month, item))
+                    secondary = Math.max(secondary, value(period, item))
                 else
-                    primary = Math.max(primary, value(month, item))
+                    primary = Math.max(primary, value(period, item))
             }
         }
         return {primary: scaleLimit(primary), secondary: scaleLimit(secondary)}
@@ -43,13 +42,15 @@ Rectangle {
         return Math.max(2 * step, Math.ceil(maximum / step) * step)
     }
 
-    function value(month, item) {
-        if (!month)
+    function value(period, item) {
+        if (!period)
             return 0
-        return item.measure === "weight" ? month.weight[item.key] : month.profit[item.key]
+        return item.measure === "weight" ? period.weight[item.key] : period.profit[item.key]
     }
 
     function formatted(value, secondary) {
+        if (value === null)
+            return "—"
         return (value / 100).toLocaleString(Qt.locale(localeName), "f", 2) + " " +
                (secondary ? secondaryUnit : unit)
     }
@@ -58,22 +59,30 @@ Rectangle {
         return (value / 100).toLocaleString(Qt.locale(localeName), "f", 0)
     }
 
-    function monthValue(month) {
-        if (!month || month.future || incomplete(month))
+    function periodValue(period) {
+        if (!period)
             return "—"
-        return formatted(series.filter(item => !item.secondary).reduce((sum, item) => sum + value(month, item), 0))
+        const amounts = series.filter(item => !item.secondary).map(item => value(period, item))
+        return amounts.includes(null) ? "—" : formatted(amounts.reduce((sum, amount) => sum + amount, 0))
     }
 
-    function incomplete(month) {
-        return overview ? month.incompleteProfit : month.incompleteSales
+    function details(period) {
+        return series.map(item => item.label + " " + formatted(value(period, item), item.secondary)).join(" · ")
     }
 
-    function details(month) {
-        if (incomplete(month))
-            return qsTr("Непълни данни")
-        if (series.length === 1)
-            return monthValue(month)
-        return series.map(item => item.label + " " + formatted(value(month, item), item.secondary)).join(" · ")
+    function shortValue(value, width) {
+        if (value === null)
+            return "—"
+        const locale = Qt.locale(localeName)
+        const amount = value / 100
+        const exact = amount.toLocaleString(locale, "f", value % 100 ? 2 : 0)
+        if (axisFont.advanceWidth(exact) <= width)
+            return exact
+        if (amount >= 1000000)
+            return (amount / 1000000).toLocaleString(locale, "f", 1) + "M"
+        if (amount >= 1000)
+            return (amount / 1000).toLocaleString(locale, "f", 1) + "k"
+        return amount.toLocaleString(locale, "f", 0)
     }
 
     FontMetrics {
@@ -104,7 +113,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
             Label {
-                text: chart.monthValue(chart.months[chart.selectedMonth])
+                text: chart.periodValue(chart.periods[chart.selectedPeriod])
                 color: chart.tones.accent
                 font.pixelSize: chart.overview ? 19 : 15
                 font.weight: Font.DemiBold
@@ -114,7 +123,8 @@ Rectangle {
         Item {
             id: plot
             Layout.fillWidth: true
-            Layout.preferredHeight: (chart.overview ? 103 : 94) + chart.extraPlotHeight
+            Layout.fillHeight: true
+            Layout.preferredHeight: (chart.overview ? 84 : 75) + chart.labelSpace + chart.extraPlotHeight
             readonly property real leftGutter: Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.primary) + " " + chart.unit)) + 7
             readonly property real rightGutter: chart.hasSecondary
                 ? Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit)) + 7 : 0
@@ -122,7 +132,7 @@ Rectangle {
             Item {
                 anchors.fill: graph
                 anchors.topMargin: 4
-                anchors.bottomMargin: 19
+                anchors.bottomMargin: chart.labelSpace
                 Repeater {
                     model: 3
                     Rectangle {
@@ -141,7 +151,7 @@ Rectangle {
                     required property int index
                     width: plot.width
                     height: axisFont.height
-                    y: 4 + (plot.height - 23) * index / 2 - height / 2
+                    y: 4 + (plot.height - chart.labelSpace - 4) * index / 2 - height / 2
                     AxisLabel {
                         width: plot.leftGutter - 4
                         text: index === 0 ? chart.tick(chart.limits.primary) + " " + chart.unit
@@ -165,60 +175,81 @@ Rectangle {
                 anchors.leftMargin: plot.leftGutter
                 anchors.rightMargin: plot.rightGutter
                 Repeater {
-                    model: chart.months
+                    model: chart.periods
                     delegate: Button {
-                        id: monthButton
+                        id: periodButton
                         required property int index
                         required property var modelData
-                        width: graph.width / 12
+                        width: graph.width / Math.max(1, chart.periods.length)
                         height: graph.height
                         padding: 0
                         hoverEnabled: true
-                        enabled: !modelData.future
-                        readonly property bool selected: chart.selectedMonth === index
-                        readonly property string info: modelData.name + " · " + chart.details(modelData)
+                        readonly property bool selected: chart.selectedPeriod === index
+                        readonly property string info: modelData.range + " · " + chart.details(modelData)
                         Accessible.name: info
                         ToolTip.visible: hovered && enabled
                         ToolTip.text: info
                         ToolTip.delay: 280
-                        onClicked: chart.monthChosen(index)
+                        onClicked: chart.periodChosen(index)
                         background: Rectangle {
                             radius: 7
-                            color: (monthButton.selected || monthButton.hovered) ? chart.tones.selected : "transparent"
-                            border.color: monthButton.visualFocus ? chart.tones.accent : "transparent"
+                            color: (periodButton.selected || periodButton.hovered) ? chart.tones.selected : "transparent"
+                            border.color: periodButton.visualFocus ? chart.tones.accent : "transparent"
                         }
                         contentItem: Item {
                             Row {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 19
+                                anchors.bottomMargin: chart.labelSpace
                                 spacing: 2
                                 Repeater {
                                     model: chart.series
                                     Rectangle {
                                         required property var modelData
-                                        readonly property real amount: chart.value(monthButton.modelData, modelData)
+                                        readonly property real amount: chart.value(periodButton.modelData, modelData) || 0
                                         readonly property real maximum: modelData.secondary ? chart.limits.secondary : chart.limits.primary
-                                        width: Math.min(37, Math.max(2, (monthButton.width * 0.62 - (chart.series.length - 1) * 2) / chart.series.length))
-                                        height: Math.max(0, (monthButton.height - 23) * amount / maximum)
+                                        width: Math.min(37, Math.max(2, (periodButton.width * 0.62 - (chart.series.length - 1) * 2) / chart.series.length))
+                                        height: Math.max(0, (periodButton.height - chart.labelSpace - 4) * amount / maximum)
                                         anchors.bottom: parent.bottom
-                                        visible: amount > 0 && !monthButton.modelData.future
+                                        visible: amount > 0
                                         radius: Math.min(width / 2, 4)
                                         color: modelData.color
-                                        opacity: chart.incomplete(monthButton.modelData) ? 0.52 : 1
                                     }
                                 }
                             }
-                            Label {
-                                anchors.horizontalCenter: parent.horizontalCenter
+                            Column {
+                                width: parent.width
                                 anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 2
-                                text: (graph.width >= 290 ? monthButton.modelData.shortName : (monthButton.index + 1).toString())
-                                      + (chart.incomplete(monthButton.modelData) ? "*" : "")
-                                color: monthButton.selected ? chart.tones.accent : chart.tones.muted
-                                font.pixelSize: 10
-                                font.weight: monthButton.selected ? Font.DemiBold : Font.Normal
-                                opacity: monthButton.enabled ? 1 : 0.55
+                                anchors.bottomMargin: 1
+                                spacing: 0
+                                AxisLabel {
+                                    width: parent.width
+                                    height: 13
+                                    text: periodButton.modelData.active
+                                        ? (width < 35 ? qsTr("Тек.") : qsTr("Текущ"))
+                                        : (width < 35 ? periodButton.modelData.shortName.slice(0, 3) : periodButton.modelData.shortName)
+                                    elide: Text.ElideRight
+                                }
+                                AxisLabel {
+                                    width: parent.width
+                                    height: 14
+                                    text: periodButton.modelData.date
+                                    color: periodButton.selected ? chart.tones.accent : chart.tones.ink
+                                    font.weight: periodButton.selected ? Font.DemiBold : Font.Normal
+                                    font.pixelSize: width < 35 ? 9 : 10
+                                }
+                                Repeater {
+                                    model: chart.series
+                                    AxisLabel {
+                                        required property var modelData
+                                        width: parent.width
+                                        height: 12
+                                        text: chart.shortValue(chart.value(periodButton.modelData, modelData), width - 2)
+                                        color: Qt.tint(chart.tones.ink, Qt.rgba(modelData.color.r, modelData.color.g, modelData.color.b, 0.38))
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 8
+                                    }
+                                }
                             }
                         }
                     }
@@ -249,9 +280,8 @@ Rectangle {
                     Label {
                         visible: chart.series.length > 1
                         text: {
-                            let month = chart.months[chart.selectedMonth]
-                            return (month && !chart.incomplete(month) && !month.future)
-                                ? chart.formatted(chart.value(month, modelData), modelData.secondary) : "—"
+                            let period = chart.periods[chart.selectedPeriod]
+                            return period ? chart.formatted(chart.value(period, modelData), modelData.secondary) : "—"
                         }
                         color: chart.tones.ink
                         font.pixelSize: 11

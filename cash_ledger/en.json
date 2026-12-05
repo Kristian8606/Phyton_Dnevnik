@@ -132,7 +132,7 @@
   "Маркер за продажба": "Sale marker",
   "Март": "March",
   "Месец": "Month",
-  "Обща месечна печалба": "Total monthly profit",
+  "Обща печалба по ревизии": "Total profit by period",
   "Общо": "Total",
   "Н-р Д.": "Pl. no.",
   "Н. Зл.": "New Au",
@@ -271,5 +271,12 @@
   "Януари": "January",
   "г": "g",
   "Purchases|П.": "B.",
-  "* Месеци с непълни данни от по-стари ревизии.": "* Months with incomplete data from earlier closed periods."
+  "По-ранни ревизии": "Earlier periods",
+  "По-късни ревизии": "Later periods",
+  "Прогноза до %1 · %2 €": "Forecast by %1 · %2 €",
+  "Дневната средна печалба за текущия период, умножена по %1 дни според последните ревизии.": "The current period’s average daily profit times %1 days, based on recent closed periods.",
+  "Няма приключени ревизии през тази година.": "There are no closed periods this year.",
+  "Тире обозначава показател без запазена разбивка от стара ревизия.": "A dash indicates missing details from an earlier closed period.",
+  "Текущ": "Open",
+  "Тек.": "Open"
 }
