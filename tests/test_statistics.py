@@ -10,7 +10,7 @@ from cash_ledger.ledger import Ledger
 
 class StatisticsTests(unittest.TestCase):
     def test_revision_statistics_keep_each_closing_date_and_forecast_the_open_period(self):
-        june_close = date(2026, 6, 23)
+        june_close = date(2026, 6, 22)
         july_close = date(2026, 7, 26)
         august_close = date(2026, 8, 24)
         today = date(2026, 9, 3)
@@ -28,7 +28,7 @@ class StatisticsTests(unittest.TestCase):
             result = ledger.revision_statistics(2026, today)
             self.assertEqual([period.end for period in result.periods], [june_close, july_close, august_close, today])
             self.assertEqual([period.profit for period in result.periods], [60000, 33000, 29000, 10000])
-            self.assertEqual([period.days for period in result.periods], [23, 33, 29, 10])
+            self.assertEqual([period.days for period in result.periods], [22, 34, 29, 10])
             self.assertEqual(result.periods[1].sales, {"gold": (10000, 500)})
             self.assertTrue(result.periods[-1].active)
             self.assertEqual(result.forecast.end, date(2026, 9, 24))
@@ -45,6 +45,24 @@ class StatisticsTests(unittest.TestCase):
             same_day = Ledger(archive).revision_statistics(2026, today).periods[-3:]
             self.assertEqual([(period.end, period.profit) for period in same_day],
                              [(today, 10000), (today, 1200), (today, 0)])
+
+    def test_forecast_uses_the_previous_closing_day_at_month_and_year_boundaries(self):
+        examples = (
+            (date(2026, 1, 31), date(2026, 2, 1), "1", date(2026, 2, 28), 2800),
+            (date(2028, 1, 31), date(2028, 2, 1), "1", date(2028, 2, 29), 2900),
+            (date(2026, 12, 24), date(2027, 1, 1), "8", date(2027, 1, 24), 3100),
+        )
+        for last_close, today, interest, expected_end, expected_profit in examples:
+            with self.subTest(last_close=last_close), TemporaryDirectory() as temporary:
+                ledger = Ledger(Path(temporary) / "dnevnik.sqlite3")
+                ledger.save(last_close, {"contract": "1", "interest": "1", "principal": "10"})
+                ledger.close_revision(ledger.revision_snapshot(last_close))
+                ledger.save(today, {"contract": "2", "interest": interest, "principal": "10"})
+
+                forecast = ledger.revision_statistics(today.year, today).forecast
+                self.assertIsNotNone(forecast)
+                self.assertEqual((forecast.end, forecast.profit), (expected_end, expected_profit))
+                self.assertIsNone(ledger.revision_statistics(today.year, expected_end).forecast)
 
     def test_correcting_only_interest_removes_it_from_profit_and_keeps_principal_in_cash(self):
         sold_on = date(2026, 11, 29)

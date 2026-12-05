@@ -155,7 +155,7 @@ Item {
                       (view.report.forecast.profit / 100).toLocaleString(Qt.locale(view.localeName), "f", 2))
                 : ""
             ToolTip.visible: forecastHover.hovered
-            ToolTip.text: qsTr("Дневната средна печалба за текущия период, умножена по %1 дни според последните ревизии.")
+            ToolTip.text: qsTr("Дневната средна печалба за текущия период, умножена по %1 дни до същия ден на следващия месец.")
                 .arg(view.report.forecast?.days || 0)
             HoverHandler { id: forecastHover }
         }

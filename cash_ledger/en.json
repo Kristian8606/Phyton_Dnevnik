@@ -274,7 +274,7 @@
   "По-ранни ревизии": "Earlier periods",
   "По-късни ревизии": "Later periods",
   "Прогноза до %1 · %2 €": "Forecast by %1 · %2 €",
-  "Дневната средна печалба за текущия период, умножена по %1 дни според последните ревизии.": "The current period’s average daily profit times %1 days, based on recent closed periods.",
+  "Дневната средна печалба за текущия период, умножена по %1 дни до същия ден на следващия месец.": "The current period’s average daily profit times %1 days, using the last closing day in the next month.",
   "Няма приключени ревизии през тази година.": "There are no closed periods this year.",
   "Тире обозначава показател без запазена разбивка от стара ревизия.": "A dash indicates missing details from an earlier closed period.",
   "Текущ": "Open",

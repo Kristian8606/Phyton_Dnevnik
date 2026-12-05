@@ -1,9 +1,10 @@
 """Validation, exact arithmetic and SQLite storage for the desktop journal."""
 
+from calendar import monthrange
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import errno
 from itertools import zip_longest
 import os
@@ -803,14 +804,14 @@ class Ledger:
                 profit = db.execute(f"SELECT COALESCE(SUM(profit), 0) FROM ({MONTHLY_PROFIT_SQL})", params).fetchone()[0]
                 periods.append(RevisionPeriod(start, today, days, profit, active_sales, active=True))
 
-                distinct_days = list(dict.fromkeys(closing_days))[-4:]
-                if last_close and last_close < today and len(distinct_days) >= 2:
-                    durations = sorted((end - begin).days for begin, end in zip(distinct_days, distinct_days[1:]))
-                    middle = len(durations) // 2
-                    typical = (durations[middle] + durations[(len(durations) - 1) // 2] + 1) // 2
-                    if typical > days and last_close.toordinal() + typical <= date.max.toordinal():
-                        projected = (2 * profit * typical + days) // (2 * days)
-                        forecast = ProfitForecast(last_close + timedelta(days=typical), projected, typical)
+                if last_close and last_close < today and last_close < date.max.replace(day=1):
+                    year_offset, month_index = divmod(last_close.month, 12)
+                    next_year, next_month = last_close.year + year_offset, month_index + 1
+                    end = date(next_year, next_month, min(last_close.day, monthrange(next_year, next_month)[1]))
+                    if today < end:
+                        period_days = (end - last_close).days
+                        projected = (2 * profit * period_days + days) // (2 * days)
+                        forecast = ProfitForecast(end, projected, period_days)
         first_year = closing_days[0].year if closing_days else today.year
         return RevisionStatistics(first_year, periods, forecast)
 
