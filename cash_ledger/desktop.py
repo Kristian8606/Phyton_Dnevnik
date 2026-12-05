@@ -198,11 +198,14 @@ class LedgerWindow(QObject):
         for month, values in enumerate(monthly, start=1):
             profit = {kind: values.get(kind, (0, 0))[0] for kind in categories}
             profit["total"] = sum(profit.values())
+            weight = {kind: values.get(kind, (0, 0))[1] for kind in WEIGHTS}
+            weight["totalGold"] = weight["gold"] + weight["newGold"]
+            weight["totalSilver"] = weight["silver"] + weight["newSilver"]
             months.append({
                 "name": locale.standaloneMonthName(month),
                 "shortName": locale.standaloneMonthName(month, QLocale.FormatType.ShortFormat),
                 "profit": profit,
-                "weight": {kind: values.get(kind, (0, 0))[1] for kind in WEIGHTS},
+                "weight": weight,
                 "incomplete": incomplete is not None and f"{year:04d}-{month:02d}" <= incomplete,
                 "future": date(year, month, 1) > today,
             })

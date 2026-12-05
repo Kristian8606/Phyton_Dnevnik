@@ -29,13 +29,15 @@ def visual_item(root: QQuickItem, name: str) -> QQuickItem | None:
 
 
 class DesktopTests(unittest.TestCase):
-    def test_statistics_tab_shows_the_three_categories_and_switches_metal_charts_to_grams(self):
+    def test_statistics_shows_profit_and_combined_metal_weights_at_the_same_time(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         today = date.today()
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / "dnevnik.sqlite3"
             ledger = Ledger(path)
             ledger.save(today, {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"})
+            ledger.save(today, {"marker": "1", "contract": "13", "interest": "12", "principal": "50", "newGold": "2"})
+            ledger.save(today, {"marker": "1", "contract": "14", "interest": "8", "principal": "20", "newSilver": "3,5"})
             ledger.save(today, {"marker": "1", "contract": "12", "interest": "18", "principal": "90"})
             engine, controller = make_window(path)
             window = engine.rootObjects()[0]
@@ -52,12 +54,18 @@ class DesktopTests(unittest.TestCase):
                 silver = visual_item(root, "statisticsSilver")
                 electronics = visual_item(root, "statisticsElectronics")
                 self.assertTrue(all(chart.isVisible() for chart in (overview, gold, silver, electronics)))
-                self.assertEqual(controller.salesStatistics(today.year)["months"][today.month - 1]["profit"]["total"], 5800)
-                self.assertEqual(gold.property("unit"), "€")
-                visual_item(root, "statisticsMeasure").setProperty("currentIndex", 1)
-                self.assertEqual(gold.property("unit"), "г")
-                self.assertEqual(silver.property("unit"), "г")
-                self.assertEqual(electronics.property("unit"), "€")
+                month = controller.salesStatistics(today.year)["months"][today.month - 1]
+                self.assertEqual(month["profit"]["total"], 7800)
+                self.assertEqual(month["weight"]["totalGold"], 700)
+                self.assertEqual(month["weight"]["totalSilver"], 350)
+                self.assertIsNone(visual_item(root, "statisticsMeasure"))
+                for chart, weight_key in ((gold, "totalGold"), (silver, "totalSilver")):
+                    series = chart.property("series").toVariant()
+                    self.assertEqual(len(series), 3)
+                    self.assertEqual(series[2]["key"], weight_key)
+                    self.assertTrue(chart.property("hasWeight"))
+                self.assertFalse(overview.property("hasWeight"))
+                self.assertFalse(electronics.property("hasWeight"))
             finally:
                 window.close()
 

@@ -21,6 +21,7 @@ Item {
     readonly property color oldSilver: dark ? "#8cb9e6" : "#537faa"
     readonly property color newSilver: dark ? "#bfd4eb" : "#a3b9d1"
     readonly property color electronics: dark ? "#8fcbba" : "#4b8a7b"
+    readonly property color totalWeight: dark ? "#c4abf5" : "#795caa"
     readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 360) / 2)) : 0
 
     component YearStep: Rectangle {
@@ -104,18 +105,6 @@ Item {
                     border.color: yearInput.activeFocus ? view.tones.accent : view.tones.line
                 }
             }
-            ComboBox {
-                id: measure
-                objectName: "statisticsMeasure"
-                Layout.preferredWidth: 140
-                model: [qsTr("Печалба (€)"), qsTr("Грамаж (г)")]
-                Accessible.name: qsTr("Показател за металите")
-                background: Rectangle {
-                    radius: 10
-                    color: view.tones.paper
-                    border.color: measure.activeFocus ? view.tones.accent : view.tones.line
-                }
-            }
         }
 
         Label {
@@ -171,15 +160,16 @@ Item {
                         objectName: "statisticsGold"
                         heading: qsTr("Злато")
                         extraPlotHeight: view.extraPlotHeight
-                        unit: weight ? view.grams : "€"
-                        weight: measure.currentIndex === 1
+                        unit: "€"
+                        weightUnit: view.grams
                         localeName: view.localeName
                         months: view.months
                         selectedMonth: view.selectedMonth
                         tones: view.tones
                         series: [
                             {key: "gold", color: view.oldGold, label: qsTr("Старо")},
-                            {key: "newGold", color: view.newGold, label: qsTr("Ново")}
+                            {key: "newGold", color: view.newGold, label: qsTr("Ново")},
+                            {key: "totalGold", measure: "weight", color: view.totalWeight, label: qsTr("Грамаж")}
                         ]
                         onMonthChosen: index => view.selectedMonth = index
                     }
@@ -188,15 +178,16 @@ Item {
                         objectName: "statisticsSilver"
                         heading: qsTr("Сребро")
                         extraPlotHeight: view.extraPlotHeight
-                        unit: weight ? view.grams : "€"
-                        weight: measure.currentIndex === 1
+                        unit: "€"
+                        weightUnit: view.grams
                         localeName: view.localeName
                         months: view.months
                         selectedMonth: view.selectedMonth
                         tones: view.tones
                         series: [
                             {key: "silver", color: view.oldSilver, label: qsTr("Старо")},
-                            {key: "newSilver", color: view.newSilver, label: qsTr("Ново")}
+                            {key: "newSilver", color: view.newSilver, label: qsTr("Ново")},
+                            {key: "totalSilver", measure: "weight", color: view.totalWeight, label: qsTr("Грамаж")}
                         ]
                         onMonthChosen: index => view.selectedMonth = index
                     }
