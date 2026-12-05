@@ -30,7 +30,7 @@ def visual_item(root: QQuickItem, name: str) -> QQuickItem | None:
 
 
 class DesktopTests(unittest.TestCase):
-    def test_past_entry_requires_explicit_mode_and_confirmation_without_reusing_todays_draft(self):
+    def test_past_entry_uses_a_separate_window_without_reusing_todays_draft(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         today = date.today()
         past = today - timedelta(days=2)
@@ -46,12 +46,12 @@ class DesktopTests(unittest.TestCase):
                 root = window.contentItem()
                 app.processEvents()
 
-                def click(name):
-                    item = visual_item(root, name)
+                def click(name, target=window):
+                    item = visual_item(target.contentItem(), name)
                     self.assertIsNotNone(item, name)
                     self.assertTrue(item.isVisible(), name)
                     point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
-                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                    QTest.mouseClick(target, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                                      point.toPoint())
                     QTest.qWait(30)
 
@@ -69,32 +69,36 @@ class DesktopTests(unittest.TestCase):
                 income.setProperty("text", "55 Незавършен запис за днес")
                 self.assertEqual(controller.goTo(past.isoformat()), "")
                 click("beginPastEntry")
-                self.assertEqual(income.property("text"), "")
-                self.assertEqual(save.property("text"), f"Запиши за {past:%d.%m}")
-                income.setProperty("text", "35 Пропуснат приход")
-                click("saveOperationButton")
-                self.assertTrue(visual_item(root, "confirmPastEntry").isVisible())
-                QTest.keyClick(window, Qt.Key.Key_Escape)
+                past_window = window.findChild(QQuickWindow, "pastEntryWindow")
+                self.assertIsNotNone(past_window)
+                self.assertTrue(past_window.isVisible())
+                self.assertEqual(past_window.property("targetDate"), controller.dateText)
+                self.assertEqual(income.property("text"), "55 Незавършен запис за днес")
+                self.assertEqual(save.property("text"), "Запиши за днес")
+                past_income = visual_item(past_window.contentItem(), "pastEntry_income")
+                self.assertEqual(past_income.property("text"), "")
+                past_income.setProperty("text", "35 Пропуснат приход")
+                past_income.forceActiveFocus()
+                QTest.keyClick(past_window, Qt.Key.Key_Return)
                 QTest.qWait(30)
-                confirm = visual_item(root, "confirmPastEntry")
-                self.assertFalse(confirm and confirm.isVisible())
-                self.assertEqual(income.property("text"), "35 Пропуснат приход")
+                self.assertTrue(past_window.isVisible())
                 self.assertEqual(ledger.day(past).summary["cash"], 2500)
+
                 self.assertEqual(controller.goTo(other.isoformat()), "")
+                self.assertFalse(past_window.isVisible())
                 self.assertEqual(save.property("text"), "Запиши за днес")
                 self.assertEqual(income.property("text"), "55 Незавършен запис за днес")
                 click("beginPastEntry")
-                self.assertEqual(income.property("text"), "")
-                click("cancelPastEntry")
+                self.assertEqual(past_income.property("text"), "")
+                click("cancelPastEntry", past_window)
 
                 self.assertEqual(controller.goTo(past.isoformat()), "")
                 click("beginPastEntry")
-                self.assertEqual(income.property("text"), "35 Пропуснат приход")
-                income.forceActiveFocus()
-                QTest.keyClick(window, Qt.Key.Key_Return)
-                QTest.qWait(30)
-                self.assertEqual(ledger.day(past).summary["cash"], 2500)
-                click("confirmPastEntry")
+                self.assertEqual(past_income.property("text"), "35 Пропуснат приход")
+                self.assertEqual(visual_item(past_window.contentItem(), "savePastEntry").property("text"),
+                                 f"Запиши за {past:%d.%m}")
+                click("savePastEntry", past_window)
+                self.assertFalse(past_window.isVisible())
                 self.assertEqual(controller.dateIso, past.isoformat())
                 self.assertEqual(save.property("text"), "Запиши за днес")
                 self.assertEqual(income.property("text"), "55 Незавършен запис за днес")

@@ -22,6 +22,10 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 520
     color: work
+    onClosing: {
+        if (pastEntryWindow.visible)
+            pastEntryWindow.close()
+    }
 
     readonly property string currentTheme: preferences ? preferences.theme : "system"
     readonly property bool dark: currentTheme === "dark"
@@ -81,8 +85,6 @@ ApplicationWindow {
     property string statusMessage: ""
     property bool statusError: false
     property var searchSelection: null
-    property string pastEntryIso: ""
-    property var todayEntryDraft: ({})
     property var pastEntryDrafts: ({})
 
     function cellWidth(index) {
@@ -119,38 +121,16 @@ ApplicationWindow {
             if (iso >= controller.periodStartIso && iso < controller.todayIso)
                 pending[iso] = values
         }
-        if (pastEntryIso && pastEntryIso >= controller.periodStartIso) {
-            const values = draft()
+        if (pastEntryWindow.visible && pastEntryWindow.targetIso >= controller.periodStartIso) {
+            const values = pastEntryWindow.draft()
             if (hasEntryValues(values))
-                pending[pastEntryIso] = values
+                pending[pastEntryWindow.targetIso] = values
         }
         return pending
     }
     function shortDate(iso) {
         const parts = iso.split("-")
-        return parts[2] + "." + parts[1]
-    }
-    function beginPastEntry() {
-        if (controller.isToday || controller.dateIso < controller.periodStartIso || pastEntryIso)
-            return
-        todayEntryDraft = draft()
-        pastEntryIso = controller.dateIso
-        setEntryDraft(pastEntryDrafts[pastEntryIso] || {})
-        showStatus("")
-        entries.itemAt(0).editor.forceActiveFocus()
-    }
-    function leavePastEntry(keepDraft) {
-        if (!pastEntryIso)
-            return
-        const values = draft()
-        if (keepDraft && hasEntryValues(values))
-            pastEntryDrafts[pastEntryIso] = values
-        else
-            delete pastEntryDrafts[pastEntryIso]
-        pastEntryIso = ""
-        pastEntryConfirm.close()
-        setEntryDraft(todayEntryDraft)
-        todayEntryDraft = ({})
+        return parts.length === 3 ? parts[2] + "." + parts[1] : ""
     }
     function pendingInput() {
         let correction = null
@@ -165,7 +145,7 @@ ApplicationWindow {
                 }
             }
         }
-        return {entry: pastEntryIso ? todayEntryDraft : draft(), past: pendingPastEntries(), correction: correction}
+        return {entry: draft(), past: pendingPastEntries(), correction: correction}
     }
     function restorePendingInput(state) {
         pastEntryDrafts = state.past || ({})
@@ -177,23 +157,9 @@ ApplicationWindow {
         if (state.correction)
             showOperationEditor(state.correction, state.correction.initialField)
     }
-    function clearSavedEntryFields(result, keepNextPledge) {
-        for (let index = 0; index < entries.count; index++) {
-            const item = entries.itemAt(index)
-            if (result.cleared.includes(item.modelData.key))
-                item.editor.text = item.modelData.key === "pledge" && keepNextPledge ? result.pledge : ""
-        }
-        weightProblem = controller.draftWeightError(draft())
-    }
     function submit(sourceIndex) {
         if (weightProblem) {
             statusMessage = ""
-            return
-        }
-        if (pastEntryIso) {
-            pastEntryConfirm.targetIso = pastEntryIso
-            pastEntryConfirm.targetDate = controller.dateText
-            pastEntryConfirm.open()
             return
         }
         const result = controller.saveDraft(draft())
@@ -201,24 +167,17 @@ ApplicationWindow {
         if (!result.ok)
             return
 
-        clearSavedEntryFields(result, true)
+        for (let index = 0; index < entries.count; index++) {
+            const item = entries.itemAt(index)
+            if (result.cleared.includes(item.modelData.key))
+                item.editor.text = item.modelData.key === "pledge" ? result.pledge : ""
+        }
+        weightProblem = ""
         operations.positionViewAtEnd()
         if (sourceIndex === 3)
             entries.itemAt(1).editor.forceActiveFocus()
         else if (sourceIndex >= 4 && sourceIndex <= 7)
             entries.itemAt(0).editor.forceActiveFocus()
-    }
-    function savePastEntry(iso) {
-        if (!pastEntryIso || iso !== pastEntryIso)
-            return
-        const result = controller.savePastDraft(iso, draft())
-        pastEntryConfirm.close()
-        if (result.ok) {
-            clearSavedEntryFields(result, false)
-            leavePastEntry(true)
-            operations.positionViewAtEnd()
-        }
-        showResult(result)
     }
     function showStatus(message) {
         statusMessage = message
@@ -284,8 +243,9 @@ ApplicationWindow {
     Connections {
         target: win.controller
         function onChanged() {
-            if (win.pastEntryIso && (win.pastEntryIso !== win.controller.dateIso || win.controller.isToday))
-                win.leavePastEntry(true)
+            if (pastEntryWindow.visible && (pastEntryWindow.targetIso !== win.controller.dateIso
+                                            || win.controller.isToday))
+                pastEntryWindow.close()
         }
     }
 
@@ -446,8 +406,6 @@ ApplicationWindow {
                 spacing: 0
                 background: Item {}
                 onCurrentIndexChanged: {
-                    if (currentIndex !== 0 && win.pastEntryIso)
-                        win.leavePastEntry(true)
                     if (currentIndex === 1 && win.controller)
                         win.revisionReport = win.controller.revisionReport()
                 }
@@ -565,7 +523,7 @@ ApplicationWindow {
                         visible: win.sessionEnabled
                         text: qsTr("Изход от профила")
                         onTriggered: {
-                            if (win.hasEntryValues(win.pastEntryIso ? win.todayEntryDraft : win.draft())
+                            if (win.hasEntryValues(win.draft())
                                     || Object.keys(win.pendingPastEntries()).length)
                                 signOutDialog.open()
                             else
@@ -1104,7 +1062,7 @@ ApplicationWindow {
                                     property alias editor: draftField
                                     width: win.cellWidth(index)
                                     height: entryRow.height
-                                    color: win.pastEntryIso ? win.negativeBg : win.sidebar
+                                    color: win.sidebar
                                     divided: index !== 0
                                     groupDivider: modelData.split
 
@@ -1160,30 +1118,21 @@ ApplicationWindow {
                     objectName: "weightWarning"
                     Layout.fillWidth: true
                     text: win.weightProblem || win.statusMessage
-                          || (win.pastEntryIso ? qsTr("Въвеждане за %1").arg(win.controller.dateText) : "")
-                    color: win.weightProblem || win.statusError || win.pastEntryIso ? win.warningColor : win.muted
+                    color: win.weightProblem || win.statusError ? win.warningColor : win.muted
                     wrapMode: Text.WordWrap
                     Accessible.ignored: text === ""
                 }
                 LedgerButton {
                     objectName: "beginPastEntry"
-                    visible: !win.controller.isToday && !win.pastEntryIso
+                    visible: !win.controller.isToday
                     Layout.preferredHeight: 28
-                    text: qsTr("Добави за %1").arg(win.shortDate(win.controller.dateIso))
-                    onClicked: win.beginPastEntry()
-                }
-                LedgerButton {
-                    objectName: "cancelPastEntry"
-                    visible: Boolean(win.pastEntryIso)
-                    Layout.preferredHeight: 28
-                    text: qsTr("Отказ")
-                    onClicked: win.leavePastEntry(false)
+                    text: qsTr("Добави за %1…").arg(win.shortDate(win.controller.dateIso))
+                    onClicked: pastEntryWindow.openForSelectedDay()
                 }
                 LedgerButton {
                     objectName: "saveOperationButton"
                     Layout.preferredHeight: 28
-                    text: win.pastEntryIso ? qsTr("Запиши за %1").arg(win.shortDate(win.pastEntryIso))
-                          : (win.controller.isToday ? qsTr("Запиши") : qsTr("Запиши за днес"))
+                    text: win.controller.isToday ? qsTr("Запиши") : qsTr("Запиши за днес")
                     primary: true
                     onClicked: win.submit(-1)
                 }
@@ -1249,36 +1198,195 @@ ApplicationWindow {
         })
     }
 
-    RoundedDialog {
-        id: pastEntryConfirm
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        width: Math.min(390, win.width - 32)
+    ApplicationWindow {
+        id: pastEntryWindow
+        objectName: "pastEntryWindow"
+        visible: false
+        transientParent: win
+        modality: Qt.WindowModal
+        flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         title: qsTr("Запис за минал ден")
+        width: Math.min(780, win.width)
+        height: 465
+        minimumWidth: 520
+        minimumHeight: 365
+        color: win.work
+        palette.text: win.ink
+        palette.base: win.paper
+        palette.highlight: win.actionFill
+        palette.highlightedText: win.accentText
         property string targetIso: ""
         property string targetDate: ""
+        property string weightProblem: ""
+        property string errorText: ""
+        property bool discardDraft: false
 
-        onOpened: backFromPastConfirmation.forceActiveFocus()
+        function draft() {
+            const values = {}
+            for (let index = 0; index < pastFields.count; index++) {
+                const item = pastFields.itemAt(index)
+                values[item.modelData.key] = item.editor.text
+            }
+            return values
+        }
 
-        contentItem: ColumnLayout {
-            spacing: 10
-            LedgerText {
+        function openForSelectedDay() {
+            if (visible || win.controller.isToday || win.controller.dateIso < win.controller.periodStartIso)
+                return
+            targetIso = win.controller.dateIso
+            targetDate = win.controller.dateText
+            const values = win.pastEntryDrafts[targetIso] || {}
+            delete win.pastEntryDrafts[targetIso]
+            for (let index = 0; index < pastFields.count; index++) {
+                const item = pastFields.itemAt(index)
+                item.editor.text = values[item.modelData.key] || ""
+            }
+            weightProblem = win.controller.draftWeightError(draft())
+            errorText = ""
+            discardDraft = false
+            x = Math.round(win.x + (win.width - width) / 2)
+            y = Math.round(win.y + (win.height - height) / 2)
+            show()
+            pastFields.itemAt(0).editor.forceActiveFocus()
+        }
+
+        function save() {
+            if (weightProblem)
+                return
+            const result = win.controller.savePastDraft(targetIso, draft())
+            if (!result.ok) {
+                errorText = result.message
+                return
+            }
+            for (let index = 0; index < pastFields.count; index++) {
+                const item = pastFields.itemAt(index)
+                if (result.cleared.includes(item.modelData.key))
+                    item.editor.clear()
+            }
+            close()
+            win.showResult(result)
+            operations.positionViewAtEnd()
+        }
+
+        onClosing: {
+            const values = draft()
+            if (!discardDraft && win.hasEntryValues(values))
+                win.pastEntryDrafts[targetIso] = values
+            else
+                delete win.pastEntryDrafts[targetIso]
+        }
+
+        Shortcut {
+            sequences: [StandardKey.Cancel]
+            onActivated: pastEntryWindow.close()
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 12
+
+            Rectangle {
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: qsTr("Потвърди записването за %1.").arg(pastEntryConfirm.targetDate)
+                implicitHeight: pastDateLabel.implicitHeight + 20
+                radius: 11
+                color: win.negativeBg
+                LedgerText {
+                    id: pastDateLabel
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    text: pastEntryWindow.targetDate
+                    font.pixelSize: 18
+                    font.weight: Font.DemiBold
+                    color: win.negative
+                }
+            }
+
+            ScrollView {
+                id: pastFieldsScroll
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                contentHeight: pastGrid.implicitHeight
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                GridLayout {
+                    id: pastGrid
+                    width: pastFieldsScroll.availableWidth
+                    columns: 4
+                    uniformCellWidths: true
+                    columnSpacing: 12
+                    rowSpacing: 10
+
+                    Repeater {
+                        id: pastFields
+                        model: win.controller.columns
+                        delegate: ColumnLayout {
+                            id: pastField
+                            required property int index
+                            required property var modelData
+                            property alias editor: pastInput
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 3
+                            LedgerText {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 30
+                                text: qsTranslate("Dnevnik", pastField.modelData.label)
+                                color: win.muted
+                                font.pixelSize: 12
+                                wrapMode: Text.Wrap
+                            }
+                            LedgerField {
+                                id: pastInput
+                                objectName: "pastEntry_" + pastField.modelData.key
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredHeight: 29
+                                horizontalAlignment: pastField.modelData.number ? Text.AlignRight : Text.AlignLeft
+                                Accessible.name: qsTranslate("Dnevnik", pastField.modelData.label)
+                                color: win.ink
+                                invalid: pastField.modelData.weight && text.trim() !== "" && Boolean(pastEntryWindow.weightProblem)
+                                onTextChanged: {
+                                    pastEntryWindow.errorText = ""
+                                    if (pastField.modelData.weight || pastField.modelData.key === "marker")
+                                        pastEntryWindow.weightProblem = win.controller.draftWeightError(pastEntryWindow.draft())
+                                }
+                                onAccepted: {
+                                    const next = pastFields.itemAt(pastField.index + 1)
+                                    if (next)
+                                        next.editor.forceActiveFocus()
+                                    else
+                                        pastSaveButton.forceActiveFocus()
+                                }
+                            }
+                        }
+                    }
+                }
             }
             RowLayout {
-                Layout.alignment: Qt.AlignRight
-                LedgerButton {
-                    id: backFromPastConfirmation
-                    text: qsTr("Назад")
-                    onClicked: pastEntryConfirm.close()
+                Layout.fillWidth: true
+                LedgerText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: pastEntryWindow.weightProblem || pastEntryWindow.errorText
+                    color: win.warningColor
                 }
                 LedgerButton {
-                    objectName: "confirmPastEntry"
-                    text: qsTr("Запиши за %1").arg(win.shortDate(pastEntryConfirm.targetIso))
+                    objectName: "cancelPastEntry"
+                    text: qsTr("Отказ")
+                    onClicked: {
+                        pastEntryWindow.discardDraft = true
+                        pastEntryWindow.close()
+                    }
+                }
+                LedgerButton {
+                    id: pastSaveButton
+                    objectName: "savePastEntry"
+                    text: qsTr("Запиши за %1").arg(win.shortDate(pastEntryWindow.targetIso))
                     primary: true
-                    onClicked: win.savePastEntry(pastEntryConfirm.targetIso)
+                    onClicked: pastEntryWindow.save()
                 }
             }
         }
