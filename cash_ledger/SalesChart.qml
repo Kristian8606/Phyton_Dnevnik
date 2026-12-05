@@ -29,15 +29,26 @@ Rectangle {
     readonly property var limits: {
         let primary = 0
         let secondary = 0
+        let weightToProfitRatio = 0
         for (const period of periods) {
+            let periodProfit = 0
+            let periodWeight = 0
             for (const item of barSeries) {
                 if (item.measure === "weight")
-                    secondary = Math.max(secondary, value(period, item))
+                    periodWeight = Math.max(periodWeight, value(period, item))
                 else
-                    primary = Math.max(primary, value(period, item))
+                    periodProfit = Math.max(periodProfit, value(period, item))
             }
+            primary = Math.max(primary, periodProfit)
+            secondary = Math.max(secondary, periodWeight)
+            if (periodProfit > 0)
+                weightToProfitRatio = Math.max(weightToProfitRatio, periodWeight / periodProfit)
         }
-        return {primary: scaleLimit(primary), secondary: scaleLimit(secondary)}
+        const primaryLimit = scaleLimit(primary)
+        // Use one gram scale, keeping each weight bar within 80% of the taller amount bar.
+        if (primary > 0)
+            secondary = Math.max(weightToProfitRatio, secondary / primary) * primaryLimit / 0.8
+        return {primary: primaryLimit, secondary: scaleLimit(secondary)}
     }
 
     function scaleLimit(maximum) {

@@ -120,6 +120,51 @@ class DesktopTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_metal_grams_use_one_scale_and_stay_below_the_larger_amount_per_period(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+
+        class LocalDate(date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 2, 10)
+
+        closed = date(2026, 1, 25)
+        today = LocalDate.today()
+        with TemporaryDirectory() as temporary, patch("cash_ledger.desktop.date", LocalDate):
+            database = Path(temporary) / "dnevnik.sqlite3"
+            ledger = Ledger(database)
+            ledger.save(closed, {"marker": "1", "contract": "11", "interest": "100",
+                                 "principal": "100", "gold": "2"})
+            ledger.close_revision(ledger.revision_snapshot(closed))
+            ledger.save(today, {"marker": "1", "contract": "12", "interest": "20",
+                                "principal": "100", "newGold": "3"})
+            ledger.save(today, {"marker": "1", "contract": "13", "interest": "0",
+                                "principal": "100", "silver": "10"})
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.resize(1400, 735)
+                window.findChild(QObject, "navigationTabs").setProperty("currentIndex", 3)
+                app.processEvents()
+                gold = visual_item(root, "statisticsGold")
+                old_amount = visual_item(gold, "statisticsBar_0_gold")
+                new_amount = visual_item(gold, "statisticsBar_1_newGold")
+                first_weight = visual_item(gold, "statisticsBar_0_totalGold")
+                second_weight = visual_item(gold, "statisticsBar_1_totalGold")
+                self.assertEqual(first_weight.property("maximum"), second_weight.property("maximum"))
+                self.assertGreater(first_weight.height(), 0)
+                self.assertAlmostEqual(second_weight.height() / first_weight.height(), 1.5)
+                self.assertLessEqual(first_weight.height(), old_amount.height() * 0.8)
+                self.assertLessEqual(second_weight.height(), new_amount.height() * 0.8)
+
+                silver = visual_item(root, "statisticsSilver")
+                weight_without_profit = visual_item(silver, "statisticsBar_1_totalSilver")
+                self.assertTrue(weight_without_profit.isVisible())
+                self.assertGreater(weight_without_profit.height(), 0)
+            finally:
+                window.close()
+
     def test_open_journal_rolls_over_at_midnight_and_carries_the_cash(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         first_day = date(2026, 11, 25)
