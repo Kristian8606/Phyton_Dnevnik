@@ -25,7 +25,7 @@ Item {
     readonly property color electronics: dark ? "#8fcbba" : "#4b8a7b"
     readonly property color totalWeight: dark ? "#c4abf5" : "#795caa"
     readonly property color dailyAverage: dark ? "#81cfc2" : "#3e897c"
-    readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 440) / 2)) : 0
+    readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 475) / 2)) : 0
 
     component YearStep: Rectangle {
         required property string symbol

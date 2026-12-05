@@ -97,10 +97,12 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(overview.property("secondaryUnit"), "€/ден")
                 self.assertFalse(electronics.property("hasSecondaryScale"))
                 total_bar = visual_item(overview, "statisticsBar_0_total")
-                average_bar = visual_item(overview, "statisticsBar_0_dailyAverage")
-                self.assertEqual(total_bar.property("maximum"), average_bar.property("maximum"))
-                self.assertGreater(total_bar.height(), average_bar.height())
-                self.assertEqual(visual_item(overview, "statisticsPeriodProfit_0").property("text"), "93")
+                average_track = visual_item(overview, "statisticsDailyAverageTrack")
+                self.assertIsNotNone(average_track)
+                self.assertIsNone(visual_item(overview, "statisticsBar_0_dailyAverage"))
+                self.assertTrue(visual_item(average_track, "statisticsAveragePoint_0").isVisible())
+                self.assertLess(average_track.property("maximum"), total_bar.property("maximum"))
+                self.assertEqual(visual_item(overview, "statisticsPeriodProfit_0").property("text"), "93 €")
                 for chart in (gold, silver, electronics):
                     self.assertIsNone(visual_item(chart, "statisticsPeriodProfit_0"))
 

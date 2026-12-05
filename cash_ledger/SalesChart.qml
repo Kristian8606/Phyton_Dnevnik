@@ -23,11 +23,14 @@ Rectangle {
 
     readonly property bool hasSecondaryScale: series.some(item => item.measure === "weight")
     readonly property int labelSpace: overview ? 44 : 32
+    readonly property var averageSeries: series.find(item => item.key === "dailyAverage")
+    readonly property var barSeries: series.filter(item => item.key !== "dailyAverage")
+    readonly property int averageHeight: averageSeries ? 60 : 0
     readonly property var limits: {
         let primary = 0
         let secondary = 0
         for (const period of periods) {
-            for (const item of series) {
+            for (const item of barSeries) {
                 if (item.measure === "weight")
                     secondary = Math.max(secondary, value(period, item))
                 else
@@ -124,15 +127,19 @@ Rectangle {
             id: plot
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: (chart.overview ? 84 : 75) + chart.labelSpace + chart.extraPlotHeight
-            readonly property real leftGutter: Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.primary) + " " + chart.unit)) + 7
+            Layout.preferredHeight: (chart.overview ? 84 : 75) + chart.labelSpace + chart.averageHeight + chart.extraPlotHeight
+            readonly property int barBottomMargin: chart.labelSpace + chart.averageHeight
+            readonly property real leftGutter: Math.ceil(Math.max(
+                axisFont.advanceWidth(chart.tick(chart.limits.primary) + " " + chart.unit),
+                chart.averageSeries ? axisFont.advanceWidth(averageAxisTop.text) : 0
+            )) + 7
             readonly property real rightGutter: chart.hasSecondaryScale
                 ? Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit)) + 7 : 0
 
             Item {
                 anchors.fill: graph
                 anchors.topMargin: 4
-                anchors.bottomMargin: chart.labelSpace
+                anchors.bottomMargin: plot.barBottomMargin
                 Repeater {
                     model: 3
                     Rectangle {
@@ -151,7 +158,7 @@ Rectangle {
                     required property int index
                     width: plot.width
                     height: axisFont.height
-                    y: 4 + (plot.height - chart.labelSpace - 4) * index / 2 - height / 2
+                    y: 4 + (plot.height - plot.barBottomMargin - 4) * index / 2 - height / 2
                     AxisLabel {
                         width: plot.leftGutter - 4
                         text: index === 0 ? chart.tick(chart.limits.primary) + " " + chart.unit
@@ -200,17 +207,17 @@ Rectangle {
                             Row {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                anchors.bottomMargin: chart.labelSpace
+                                anchors.bottomMargin: plot.barBottomMargin
                                 spacing: 2
                                 Repeater {
-                                    model: chart.series
+                                    model: chart.barSeries
                                     Rectangle {
                                         required property var modelData
                                         objectName: "statisticsBar_" + periodButton.index + "_" + modelData.key
                                         readonly property real amount: chart.value(periodButton.modelData, modelData) || 0
                                         readonly property real maximum: modelData.measure === "weight" ? chart.limits.secondary : chart.limits.primary
-                                        width: Math.min(37, Math.max(2, (periodButton.width * 0.62 - (chart.series.length - 1) * 2) / chart.series.length))
-                                        height: Math.max(0, (periodButton.height - chart.labelSpace - 4) * amount / maximum)
+                                        width: Math.min(37, Math.max(2, (periodButton.width * 0.62 - (chart.barSeries.length - 1) * 2) / chart.barSeries.length))
+                                        height: Math.max(0, (periodButton.height - plot.barBottomMargin - 4) * amount / maximum)
                                         anchors.bottom: parent.bottom
                                         visible: amount > 0
                                         radius: Math.min(width / 2, 4)
@@ -244,7 +251,8 @@ Rectangle {
                                     visible: chart.overview
                                     width: parent.width
                                     height: 12
-                                    text: chart.shortValue(periodButton.modelData.profit.total, width - 2)
+                                    text: chart.shortValue(periodButton.modelData.profit.total, width - axisFont.advanceWidth(" " + chart.unit) - 2)
+                                          + " " + chart.unit
                                     color: chart.tones.ink
                                     fontSizeMode: Text.HorizontalFit
                                     minimumPixelSize: 8
@@ -253,6 +261,94 @@ Rectangle {
                         }
                     }
                 }
+            }
+
+            Item {
+                id: averageTrack
+                objectName: chart.averageSeries ? "statisticsDailyAverageTrack" : ""
+                visible: Boolean(chart.averageSeries)
+                anchors.left: graph.left
+                anchors.right: graph.right
+                anchors.bottom: graph.bottom
+                anchors.bottomMargin: chart.labelSpace
+                height: chart.averageHeight
+
+                readonly property real maximum: chart.scaleLimit(chart.periods.reduce(
+                    (maximum, period) => Math.max(maximum, period.profit.dailyAverage ?? 0), 0
+                ))
+                readonly property color ink: chart.averageSeries?.color || "transparent"
+                readonly property real intervalWidth: width / Math.max(1, chart.periods.length)
+
+                function position(amount) {
+                    return height - 7 - Math.max(0, height - 16) * (amount ?? 0) / maximum
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.topMargin: 2
+                    color: Qt.rgba(averageTrack.ink.r, averageTrack.ink.g, averageTrack.ink.b, 0.06)
+                }
+                Rectangle {
+                    x: 0
+                    y: averageTrack.position(0)
+                    width: parent.width
+                    height: 1
+                    color: chart.tones.thinLine
+                }
+
+                Repeater {
+                    model: chart.averageSeries ? chart.periods : []
+                    Item {
+                        id: averagePoint
+                        required property int index
+                        required property var modelData
+                        x: (index + 0.5) * averageTrack.intervalWidth
+                        y: averageTrack.position(amount)
+                        readonly property var amount: modelData.profit.dailyAverage
+                        readonly property var previousAmount: index > 0 ? chart.periods[index - 1]?.profit.dailyAverage : null
+                        readonly property real rise: y - averageTrack.position(previousAmount)
+
+                        Item {
+                            visible: averagePoint.amount !== null && averagePoint.previousAmount != null
+                            x: -averageTrack.intervalWidth
+                            y: -averagePoint.rise
+                            transformOrigin: Item.TopLeft
+                            rotation: Math.atan2(averagePoint.rise, averageTrack.intervalWidth) * 180 / Math.PI
+                            Rectangle {
+                                y: -0.75
+                                width: Math.hypot(averageTrack.intervalWidth, averagePoint.rise)
+                                height: 1.5
+                                color: averageTrack.ink
+                            }
+                        }
+                        Rectangle {
+                            objectName: "statisticsAveragePoint_" + averagePoint.index
+                            visible: averagePoint.amount !== null
+                            x: -width / 2
+                            y: -height / 2
+                            width: averagePoint.index === chart.selectedPeriod ? 8 : 6
+                            height: width
+                            radius: width / 2
+                            color: averageTrack.ink
+                        }
+                    }
+                }
+            }
+            AxisLabel {
+                id: averageAxisTop
+                visible: averageTrack.visible
+                width: plot.leftGutter - 4
+                y: averageTrack.y + 3
+                text: chart.tick(averageTrack.maximum) + " " + chart.secondaryUnit
+                color: averageTrack.ink
+                horizontalAlignment: Text.AlignRight
+            }
+            AxisLabel {
+                visible: averageTrack.visible
+                width: plot.leftGutter - 4
+                y: averageTrack.y + averageTrack.position(0) - height / 2
+                text: "0"
+                horizontalAlignment: Text.AlignRight
             }
         }
 
