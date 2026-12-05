@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 
 from .i18n import localized
-from .ledger import AUTOMATIC_ARCHIVE_NAME, BLOCKS
+from .ledger import AUTOMATIC_ARCHIVE_NAME, DATABASE_TABLES
 
 
 def backup_before_update(data_directory: Path, archive_directory: Path) -> Path | None:
@@ -48,11 +48,9 @@ def replace_archive(database: Path, target: Path) -> None:
                     source.backup(snapshot, pages=256, progress=check_progress)
                     snapshot.execute("PRAGMA journal_mode = DELETE")
                     version = snapshot.execute("PRAGMA user_version").fetchone()[0]
-                    required = {"settings", *BLOCKS}
-                    if version == 2:
-                        required.add("revisions")
+                    required = set(DATABASE_TABLES.get(version, ()))
                     tables = {row[0] for row in snapshot.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
-                    if (version not in (1, 2) or not required <= tables
+                    if (not required or not required <= tables
                             or snapshot.execute("PRAGMA quick_check").fetchall() != [("ok",)]):
                         raise sqlite3.DatabaseError(localized("Копието на дневника не премина проверката."))
             temporary.replace(target)

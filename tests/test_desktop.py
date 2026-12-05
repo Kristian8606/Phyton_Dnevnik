@@ -29,6 +29,38 @@ def visual_item(root: QQuickItem, name: str) -> QQuickItem | None:
 
 
 class DesktopTests(unittest.TestCase):
+    def test_statistics_tab_shows_the_three_categories_and_switches_metal_charts_to_grams(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "dnevnik.sqlite3"
+            ledger = Ledger(path)
+            ledger.save(today, {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"})
+            ledger.save(today, {"marker": "1", "contract": "12", "interest": "18", "principal": "90"})
+            engine, controller = make_window(path)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                app.processEvents()
+                tab = visual_item(root, "statisticsTab")
+                point = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint())
+                app.processEvents()
+                self.assertTrue(visual_item(root, "statisticsScreen").isVisible())
+                overview = visual_item(root, "statisticsOverview")
+                gold = visual_item(root, "statisticsGold")
+                silver = visual_item(root, "statisticsSilver")
+                electronics = visual_item(root, "statisticsElectronics")
+                self.assertTrue(all(chart.isVisible() for chart in (overview, gold, silver, electronics)))
+                self.assertEqual(controller.salesStatistics(today.year)["months"][today.month - 1]["profit"]["total"], 5800)
+                self.assertEqual(gold.property("unit"), "€")
+                visual_item(root, "statisticsMeasure").setProperty("currentIndex", 1)
+                self.assertEqual(gold.property("unit"), "г")
+                self.assertEqual(silver.property("unit"), "г")
+                self.assertEqual(electronics.property("unit"), "€")
+            finally:
+                window.close()
+
     def test_open_journal_rolls_over_at_midnight_and_carries_the_cash(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         first_day = date(2026, 11, 25)

@@ -183,6 +183,32 @@ class LedgerWindow(QObject):
     def refreshLanguage(self):
         self._select(self._day)
 
+    @Slot(int, result="QVariantMap")
+    def salesStatistics(self, year):
+        today = date.today()
+        year = min(max(year, 1), today.year)
+        try:
+            monthly, incomplete = self._ledger.monthly_sales(year)
+            first_year = self._ledger.sales_first_year() or today.year
+        except sqlite3.Error as error:
+            return {"ok": False, "message": localized(STORE_ERROR) + str(error)}
+        locale = QLocale("en_GB" if language() == "en" else "bg_BG")
+        categories = (*WEIGHTS, "other")
+        months = []
+        for month, values in enumerate(monthly, start=1):
+            profit = {kind: values.get(kind, (0, 0))[0] for kind in categories}
+            profit["total"] = sum(profit.values())
+            months.append({
+                "name": locale.standaloneMonthName(month),
+                "shortName": locale.standaloneMonthName(month, QLocale.FormatType.ShortFormat),
+                "profit": profit,
+                "weight": {kind: values.get(kind, (0, 0))[1] for kind in WEIGHTS},
+                "incomplete": incomplete is not None and f"{year:04d}-{month:02d}" <= incomplete,
+                "future": date(year, month, 1) > today,
+            })
+        return {"ok": True, "firstYear": min(first_year, today.year), "year": year,
+                "months": months, "partial": any(month["incomplete"] for month in months)}
+
     @Property(str, notify=changed)
     def dateIso(self):
         return self._day.isoformat()

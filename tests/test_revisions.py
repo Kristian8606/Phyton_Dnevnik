@@ -149,6 +149,7 @@ class RevisionTests(unittest.TestCase):
             old_archive = directory / "old.sqlite3"
             ledger.backup(old_archive)
             with closing(sqlite3.connect(old_archive)) as db, db:
+                db.execute("DROP TABLE revision_monthly_sales")
                 db.execute("DROP TABLE revisions")
                 db.execute("PRAGMA user_version = 1")
             current_archive = ledger.close_revision(ledger.revision_snapshot(end))

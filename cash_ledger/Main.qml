@@ -341,6 +341,10 @@ ApplicationWindow {
                     objectName: "printTab"
                     text: qsTr("Печат")
                 }
+                LedgerTab {
+                    objectName: "statisticsTab"
+                    text: qsTr("Статистика")
+                }
             }
             Item { Layout.fillWidth: true }
             LedgerText {
@@ -950,6 +954,18 @@ ApplicationWindow {
             if (win.revisionReport.ok && win.revisionReport.operationCount > 0)
                 closeRevisionDialog.open()
         }
+    }
+
+    Statistics {
+        anchors.fill: parent
+        visible: navigationTabs.currentIndex === 3
+        controller: win.controller
+        localeName: win.localeName
+        dark: win.dark
+        tones: ({
+            ink: win.ink, muted: win.muted, paper: win.paper, line: win.line, thinLine: win.thinLine,
+            accent: win.accent, selected: win.positiveBg, warning: win.warningColor
+        })
     }
 
     RoundedDialog {

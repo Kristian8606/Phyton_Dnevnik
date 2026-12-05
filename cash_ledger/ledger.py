@@ -127,6 +127,30 @@ CREATE TABLE IF NOT EXISTS revisions (
     closing INTEGER NOT NULL
 )
 """
+REVISION_SALES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS revision_monthly_sales (
+    revision_id INTEGER NOT NULL REFERENCES revisions(id),
+    month TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('gold', 'newGold', 'silver', 'newSilver', 'other')),
+    profit INTEGER NOT NULL CHECK (profit >= 0),
+    weight INTEGER NOT NULL CHECK (weight >= 0),
+    PRIMARY KEY (revision_id, month, category)
+)
+"""
+DATABASE_TABLES = {
+    1: ("settings", *BLOCKS),
+    2: ("settings", *BLOCKS, "revisions"),
+    3: ("settings", *BLOCKS, "revisions", "revision_monthly_sales"),
+}
+ACTIVE_SALE_SQL = "marker = :sale AND (interest > 0 OR principal > 0)"
+MONTHLY_SALES_SQL = f"""
+SELECT substr(day, 1, 7) AS month,
+       CASE WHEN weight > 0 THEN weight_kind ELSE 'other' END AS category,
+       SUM(interest) AS profit, SUM(COALESCE(weight, 0)) AS weight
+FROM contracts
+WHERE day BETWEEN :first AND :last AND {ACTIVE_SALE_SQL}
+GROUP BY month, category
+"""
 REVISION_FIELDS = (
     "profit", "sold_gold", "sold_new_gold", "sold_silver", "sold_new_silver",
     "income", "cost", "bought_gold", "bought_silver", "closing",
@@ -395,14 +419,16 @@ class Ledger:
             if version == 0:
                 db.execute("PRAGMA journal_mode = WAL")
                 db.executescript(
-                    "BEGIN IMMEDIATE;\n" + SCHEMA + REVISION_SCHEMA + ";\nPRAGMA user_version = 2;\nCOMMIT;"
+                    "BEGIN IMMEDIATE;\n" + SCHEMA + REVISION_SCHEMA + ";\n" +
+                    REVISION_SALES_SCHEMA + ";\nPRAGMA user_version = 3;\nCOMMIT;"
                 )
-            elif version not in (1, 2):
+            elif version not in DATABASE_TABLES:
                 raise sqlite3.DatabaseError(localized("Тази версия на базата данни изисква по-нова програма."))
-            elif version == 1 or db.execute("SELECT opening_cash FROM settings WHERE singleton = 1").fetchone()[0]:
+            elif version < 3 or db.execute("SELECT opening_cash FROM settings WHERE singleton = 1").fetchone()[0]:
                 db.execute("BEGIN IMMEDIATE")
                 db.execute(REVISION_SCHEMA)
-                db.execute("PRAGMA user_version = 2")
+                db.execute(REVISION_SALES_SCHEMA)
+                db.execute("PRAGMA user_version = 3")
                 _convert_opening_cash(db)
 
     @contextmanager
@@ -523,20 +549,19 @@ class Ledger:
             source.execute("BEGIN")
             with self._connection() as destination:
                 version = source.execute("PRAGMA user_version").fetchone()[0]
-                expected_schema = _schema_signature(destination)
-                if version == 1:
-                    expected_schema = [entry for entry in expected_schema if entry[1] != "revisions"]
-                compatible = version in (1, 2) and _schema_signature(source) == expected_schema
+                available_tables = DATABASE_TABLES.get(version, ())
+                unavailable_tables = set(DATABASE_TABLES[3]) - set(available_tables)
+                expected_schema = [entry for entry in _schema_signature(destination) if entry[1] not in unavailable_tables]
+                compatible = bool(available_tables) and _schema_signature(source) == expected_schema
                 if not compatible or source.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                     raise ValidationError(localized("Файлът не е валиден архив на тази версия на дневника."))
                 if source.execute("SELECT opening_cash FROM settings WHERE singleton = 1").fetchone() is None:
                     raise ValidationError(localized("В архива липсват настройките на дневника."))
                 destination.execute("BEGIN IMMEDIATE")
                 safety = self._safety_backup("restore", datetime.now())
-                for table in ("settings", *BLOCKS, "revisions"):
+                for table in reversed(DATABASE_TABLES[3]):
                     destination.execute(f"DELETE FROM {table}")
-                    if table == "revisions" and version == 1:
-                        continue
+                for table in available_tables:
                     records = source.execute(f"SELECT * FROM {table}")
                     placeholders = ", ".join("?" for _ in records.description)
                     destination.executemany(f"INSERT INTO {table} VALUES ({placeholders})", records)
@@ -546,10 +571,10 @@ class Ledger:
     @staticmethod
     def _revision_totals(db: sqlite3.Connection, day: date) -> dict[str, int]:
         params = {"day": day.isoformat(), "sale": SALE}
-        totals = dict(db.execute("""
+        totals = dict(db.execute(f"""
             WITH period_contracts AS (
                 SELECT interest, weight_kind, weight,
-                       marker = :sale AND (interest > 0 OR principal > 0) AS active_sale
+                       {ACTIVE_SALE_SQL} AS active_sale
                 FROM contracts WHERE day <= :day
             ), contracts_totals AS (
                 SELECT COALESCE(SUM(interest), 0) AS profit,
@@ -600,16 +625,60 @@ class Ledger:
             latest = _latest_revision(db)
             return date.fromisoformat(latest["day"]) if latest else None
 
+    def sales_first_year(self) -> int | None:
+        with self._connection() as db:
+            first = db.execute("""
+                SELECT min(start) FROM (
+                    SELECT min(day) AS start FROM contracts
+                    UNION ALL SELECT min(day) FROM revisions
+                    UNION ALL SELECT min(month) FROM revision_monthly_sales
+                )
+            """).fetchone()[0]
+        return int(first[:4]) if first else None
+
+    def monthly_sales(self, year: int) -> tuple[list[dict[str, tuple[int, int]]], str | None]:
+        params = {
+            "first": date(year, 1, 1).isoformat(), "last": date(year, 12, 31).isoformat(), "sale": SALE
+        }
+        months: list[dict[str, tuple[int, int]]] = [{} for _ in range(12)]
+        with self._connection() as db:
+            db.execute("BEGIN")
+            for row in db.execute(f"""
+                SELECT month, category, SUM(profit) AS profit, SUM(weight) AS weight
+                FROM (
+                    {MONTHLY_SALES_SQL}
+                    UNION ALL
+                    SELECT month, category, profit, weight FROM revision_monthly_sales
+                    WHERE month BETWEEN substr(:first, 1, 7) AND substr(:last, 1, 7)
+                )
+                GROUP BY month, category
+            """, params):
+                if row["profit"] or row["weight"]:
+                    months[int(row["month"][5:7]) - 1][row["category"]] = (row["profit"], row["weight"])
+            incomplete = db.execute("""
+                SELECT max(substr(r.day, 1, 7))
+                FROM revisions r
+                WHERE NOT EXISTS (SELECT 1 FROM revision_monthly_sales s WHERE s.revision_id = r.id)
+            """).fetchone()[0]
+        return months, incomplete
+
     @staticmethod
     def _record_closed_period(db: sqlite3.Connection, current: RevisionSnapshot, closed_at: datetime) -> None:
         day = current.day.isoformat()
         labels = ", ".join(REVISION_FIELDS)
         placeholders = ", ".join("?" for _ in REVISION_FIELDS)
-        db.execute(
+        revision_id = db.execute(
             f"INSERT INTO revisions (day, closed_at, operation_count, {labels}) VALUES (?, ?, ?, {placeholders})",
             (day, closed_at.isoformat(timespec="seconds"), current.operation_count,
              *(current.totals[key] for key in REVISION_FIELDS)),
-        )
+        ).lastrowid
+        db.execute(f"""
+            INSERT INTO revision_monthly_sales (revision_id, month, category, profit, weight)
+            SELECT :revision, month, category, profit, weight FROM ({MONTHLY_SALES_SQL})
+        """, {"revision": revision_id, "first": date.min.isoformat(), "last": day, "sale": SALE})
+        # A zero row also records coverage for a period with no sales.
+        db.execute("INSERT OR IGNORE INTO revision_monthly_sales VALUES (?, ?, 'other', 0, 0)",
+                   (revision_id, day[:7]))
         for block in BLOCKS:
             db.execute(f"DELETE FROM {block} WHERE day <= ?", (day,))
 
