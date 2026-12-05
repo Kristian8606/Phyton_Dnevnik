@@ -1,16 +1,19 @@
 """Manage the sign-in window and open the journal only for a local session."""
 
+from datetime import datetime
 from pathlib import Path
 import sqlite3
 
-from PySide6.QtCore import QObject, Property, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Property, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from .i18n import localized
-from .accounts import AccountError, LocalAccounts
+from .accounts import AccountError, LocalAccounts, username_key
+from .daily_print import DailyPrint
 from .desktop import make_window
 from .preferences import Preferences
+from .table_print import cancel_manual_print_dialog
 
 
 class DesktopSession(QObject):
@@ -28,6 +31,12 @@ class DesktopSession(QObject):
         self._archive_directory = archive_directory
         self._registration_role = ""
         self._work_engine = None
+        self._signed_in_day = None
+        self._pending_input = {}
+        self._daily_print = DailyPrint(data_directory / "settings.ini", self._preferences, database_for_session)
+        self._clock = QTimer(self)
+        self._clock.setTimerType(Qt.TimerType.PreciseTimer)
+        self._clock.timeout.connect(self._check_clock)
         self._access_engine = QQmlApplicationEngine(self)
         self._preferences.languageChanged.connect(self._access_engine.retranslate)
 
@@ -41,7 +50,22 @@ class DesktopSession(QObject):
             return False
         if self._show_windows:
             windows[0].show()
+        self._clock.start(1000)
         return True
+
+    def _check_clock(self):
+        now = datetime.now()
+        if self._work_engine is not None and now.date() != self._signed_in_day:
+            window = self._work_engine.rootObjects()[0]
+            pending = window.pendingInput().toVariant()
+            if pending["correction"] or any(value.strip() for value in pending["entry"].values()):
+                key = username_key(window.property("activeUsername"))
+                edit = window.property("controller").pending_edit() if pending["correction"] else None
+                self._pending_input[key] = pending, edit
+            cancel_manual_print_dialog()
+            self.sign_out()
+        if not self._demo:
+            self._daily_print.check(now)
 
     @Property(str, notify=formChanged)
     def registrationRole(self):
@@ -94,8 +118,14 @@ class DesktopSession(QObject):
         if not engine.rootObjects():
             return localized("Дневникът не можа да се отвори.")
         self._work_engine = engine
+        self._signed_in_day = datetime.now().date()
         window = engine.rootObjects()[0]
         window.signOutRequested.connect(self.sign_out)
+        pending = self._pending_input.pop(username_key(username), None)
+        if pending is not None:
+            state, edit = pending
+            controller.resume_edit(edit)
+            window.restorePendingInput(state)
         self._access_engine.rootObjects()[0].hide()
         return ""
 
@@ -141,8 +171,10 @@ class DesktopSession(QObject):
     def sign_out(self):
         if self._work_engine is None:
             return
-        self._access_engine.rootObjects()[0].show()
+        if self._show_windows:
+            self._access_engine.rootObjects()[0].show()
         engine, self._work_engine = self._work_engine, None
+        self._signed_in_day = None
         self.formChanged.emit()
         engine.rootObjects()[0].close()
         engine.deleteLater()

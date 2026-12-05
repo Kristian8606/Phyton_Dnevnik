@@ -84,6 +84,36 @@ def _screen_row(row, operation_ids):
     return cells
 
 
+def operation_print_data(ledger: Ledger, first: date, last: date):
+    selected, totals = ledger.operation_period(first, last)
+    if not selected:
+        return None
+
+    columns = []
+    if first != last:
+        columns.append(PrintColumn(localized("Дата"), 88))
+    columns.extend(PrintColumn(
+        " ".join(part for part in (localized(column["title"]), column["side"]) if part),
+        column["width"], column["number"],
+    ) for column in QML_COLUMNS)
+    rows = []
+    for day, row in selected:
+        cells = [(cell["text"], cell["price"], cell["note"]) for cell in _screen_row(row, {})]
+        if first != last:
+            cells.insert(0, (day.strftime("%d.%m.%Y"),))
+        rows.append(cells)
+    if first == last:
+        period = (localized("Дата"), first.strftime("%d.%m.%Y"))
+    else:
+        period = (localized("Период"), f"{first:%d.%m.%Y} – {last:%d.%m.%Y}")
+    overview = (
+        period, (localized("Каса"), money(totals["cash"])), (localized("Печалба"), money(totals["profit"])),
+        (localized("Откуп"), money(totals["redemption"])), (localized("Залози"), money(totals["pledges"])),
+        (localized("Лихви"), money(totals["interest"])),
+    )
+    return columns, rows, overview
+
+
 class DailyRows(QAbstractListModel):
     Cells = Qt.ItemDataRole.UserRole + 1
 
@@ -333,33 +363,10 @@ class LedgerWindow(QObject):
             raise ValidationError(localized("Началната дата трябва да е преди или на крайната дата."))
         if last > date.today():
             raise ValidationError(localized("Избери днешна или по-ранна крайна дата."))
-        selected, totals = self._ledger.operation_period(first, last)
-        if not selected:
+        data = operation_print_data(self._ledger, first, last)
+        if data is None:
             raise ValidationError(localized("Няма записани операции за избраните дати."))
-
-        columns = []
-        if first != last:
-            columns.append(PrintColumn(localized("Дата"), 88))
-        columns.extend(PrintColumn(
-            " ".join(part for part in (localized(column["title"]), column["side"]) if part),
-            column["width"], column["number"],
-        ) for column in QML_COLUMNS)
-        rows = []
-        for day, row in selected:
-            cells = [(cell["text"], cell["price"], cell["note"]) for cell in _screen_row(row, {})]
-            if first != last:
-                cells.insert(0, (day.strftime("%d.%m.%Y"),))
-            rows.append(cells)
-        if first == last:
-            period = (localized("Дата"), first.strftime("%d.%m.%Y"))
-        else:
-            period = (localized("Период"), f"{first:%d.%m.%Y} – {last:%d.%m.%Y}")
-        overview = (
-            period, (localized("Каса"), money(totals["cash"])), (localized("Печалба"), money(totals["profit"])),
-            (localized("Откуп"), money(totals["redemption"])), (localized("Залози"), money(totals["pledges"])),
-            (localized("Лихви"), money(totals["interest"])),
-        )
-        return columns, rows, overview
+        return data
 
     @Slot(str, str, result="QVariantMap")
     def printOperations(self, first_iso, last_iso):
@@ -522,6 +529,12 @@ class LedgerWindow(QObject):
             fields.append({"key": column["key"], "label": localized(column["label"]),
                            "weight": column["weight"], "text": text})
         return {"ok": True, "fields": fields, "title": localized(BLOCK_LABELS[block]), "date": self.dateText}
+
+    def pending_edit(self):
+        return self._editing
+
+    def resume_edit(self, context):
+        self._editing = context
 
     @Slot("QVariantMap", result="QVariantMap")
     def saveEdit(self, fields):

@@ -2,7 +2,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -18,6 +18,7 @@ from cash_ledger.desktop import make_window
 from cash_ledger.demo import prepare_demo
 from cash_ledger.ledger import Ledger
 from cash_ledger.preferences import Preferences
+from cash_ledger.session import DesktopSession
 from cash_ledger.snapshots import AUTOMATIC_ARCHIVE_NAME, backup_before_update
 from cash_ledger.table_print import _print_table, _printer
 
@@ -29,6 +30,88 @@ def visual_item(root: QQuickItem, name: str) -> QQuickItem | None:
 
 
 class DesktopTests(unittest.TestCase):
+    def test_midnight_signs_out_and_restores_pending_work_only_for_the_same_user(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        before_midnight = datetime(2026, 12, 4, 23, 59)
+        now = before_midnight
+
+        class LocalClock(datetime):
+            @classmethod
+            def now(cls):
+                return now
+
+        class LocalDate(date):
+            @classmethod
+            def today(cls):
+                return now.date()
+
+        with TemporaryDirectory() as temporary, patch("cash_ledger.session.datetime", LocalClock), \
+                patch("cash_ledger.desktop.date", LocalDate):
+            root = Path(temporary)
+            path = root / "ledger.sqlite3"
+            ledger = Ledger(path)
+            ledger.save(now.date(), {"income": "25", "cost": "10 Стара бележка"})
+            session = DesktopSession(root, lambda: path)
+            self.assertTrue(session.start())
+            session.beginRegistration("administrator")
+            self.assertEqual(session.submit("Ани", "demo-admin-password", "4826"), "")
+            gate = session._access_engine.rootObjects()[0]
+
+            try:
+                journal = session._work_engine.rootObjects()[0]
+                contents = journal.contentItem()
+                app.processEvents()
+                journal.findChild(QObject, "dailyPrintMenuItem").triggered.emit()
+                QTest.qWait(30)
+                self.assertFalse(journal.findChild(QObject, "dailyPrintEnabled").property("checked"))
+                journal.findChild(QObject, "dailyPrintEnabled").setProperty("checked", True)
+                journal.findChild(QObject, "dailyPrintTime").setProperty("text", "00:00")
+                journal.findChild(QObject, "saveDailyPrintSchedule").clicked.emit()
+                QTest.qWait(30)
+                self.assertEqual(session._preferences.dailyPrintTime, "00:00")
+                visual_item(contents, "entry_income").setProperty("text", "12 Незавършен запис")
+                operation_id = ledger.day(now.date()).operation_ids[0]["cash_movements"]
+                journal.openOperation("cash_movements", str(operation_id), "cost")
+                QTest.qWait(30)
+                visual_item(contents, "edit_cost").setProperty("text", "10 Нова бележка")
+
+                output = root / "midnight.pdf"
+                printer = _printer()
+                printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+                printer.setOutputFileName(str(output))
+                with patch("cash_ledger.daily_print.automatic_printer", return_value=printer):
+                    now += timedelta(minutes=1)
+                    QTest.qWait(1200)
+                self.assertIsNone(session._work_engine)
+                self.assertTrue(gate.isVisible())
+                self.assertTrue(output.read_bytes().startswith(b"%PDF-"))
+                self.assertIn("04.12.2026", printer.docName())
+                self.assertEqual(ledger.day(before_midnight.date()).rows[0]["cost"].note, "Стара бележка")
+                self.assertFalse(ledger.day(now.date()).rows)
+
+                session.beginRegistration("user")
+                self.assertEqual(session.submit("Борис", "demo-user-password", "0000"), "")
+                self.assertEqual(session.submit("Борис", "demo-user-password", ""), "")
+                other = session._work_engine.rootObjects()[0]
+                app.processEvents()
+                self.assertEqual(visual_item(other.contentItem(), "entry_income").property("text"), "")
+                session.sign_out()
+                self.assertEqual(session.submit("АНИ", "demo-admin-password", ""), "")
+                journal = session._work_engine.rootObjects()[0]
+                QTest.qWait(50)
+                self.assertEqual(journal.property("controller").dateIso, now.date().isoformat())
+                self.assertEqual(visual_item(journal.contentItem(), "entry_income").property("text"),
+                                 "12 Незавършен запис")
+                editor = visual_item(journal.contentItem(), "edit_cost")
+                self.assertEqual(editor.property("text"), "10 Нова бележка")
+                editor.forceActiveFocus()
+                QTest.keyClick(journal, Qt.Key.Key_Return)
+                self.assertEqual(ledger.day(before_midnight.date()).rows[0]["cost"].note, "Нова бележка")
+            finally:
+                session.sign_out()
+                gate.close()
+                app.processEvents()
+
     def test_monthly_daily_average_uses_calendar_days_and_elapsed_days_in_the_current_month(self):
         app = QGuiApplication.instance() or QGuiApplication([])
 

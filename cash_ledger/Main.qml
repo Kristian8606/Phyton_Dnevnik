@@ -100,6 +100,31 @@ ApplicationWindow {
         }
         return values
     }
+    function pendingInput() {
+        let correction = null
+        if (editDialog.visible) {
+            const values = editDialog.draft()
+            if (editDialog.fields.some(field => field.text !== values[field.key])) {
+                correction = {
+                    title: editDialog.title, date: editDialog.operationDate, initialField: editDialog.initialField,
+                    fields: editDialog.fields.map(field => ({
+                        key: field.key, label: field.label, weight: field.weight, text: values[field.key]
+                    }))
+                }
+            }
+        }
+        return {entry: draft(), correction: correction}
+    }
+    function restorePendingInput(state) {
+        for (let index = 0; index < entries.count; index++) {
+            const item = entries.itemAt(index)
+            item.editor.text = state.entry[item.modelData.key] || ""
+        }
+        if (Object.values(state.entry).some(value => value.trim()))
+            showResult({ok: true, message: qsTr("Възстановени са незаписани полета. Записването е за днешния ден.")})
+        if (state.correction)
+            showOperationEditor(state.correction, state.correction.initialField)
+    }
     function submit(sourceIndex) {
         if (weightProblem) {
             statusMessage = ""
@@ -143,6 +168,9 @@ ApplicationWindow {
             return
         }
         operations.expandedNote = null
+        showOperationEditor(record, field)
+    }
+    function showOperationEditor(record, field) {
         editDialog.title = record.title
         editDialog.operationDate = record.date
         editDialog.fields = record.fields
@@ -444,6 +472,12 @@ ApplicationWindow {
                         ButtonGroup { id: languageGroup }
                         LanguageMenuItem { language: "bg"; text: "Български"; ButtonGroup.group: languageGroup }
                         LanguageMenuItem { language: "en"; text: "English"; ButtonGroup.group: languageGroup }
+                    }
+                    MenuItem {
+                        objectName: "dailyPrintMenuItem"
+                        text: qsTr("Автоматичен печат…")
+                        enabled: !win.testMode
+                        onTriggered: dailyPrintDialog.open()
                     }
                     MenuItem {
                         objectName: "updatesMenuItem"
@@ -1189,6 +1223,90 @@ ApplicationWindow {
                     text: qsTr("Нов период")
                     primary: true
                     onClicked: closeRevisionDialog.confirm()
+                }
+            }
+        }
+    }
+
+    RoundedDialog {
+        id: dailyPrintDialog
+        objectName: "dailyPrintDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: qsTr("Автоматичен печат")
+        width: Math.min(390, win.width - 32)
+
+        onOpened: {
+            const saved = win.preferences.dailyPrintTime
+            dailyPrintEnabled.checked = Boolean(saved)
+            dailyPrintTime.text = saved || "18:00"
+            dailyPrintError.text = ""
+        }
+
+        function saveSchedule() {
+            const time = dailyPrintTime.text.trim()
+            if (dailyPrintEnabled.checked && !time) {
+                dailyPrintError.text = qsTr("Въведи валиден час за печат.")
+                return
+            }
+            dailyPrintError.text = win.preferences.setDailyPrintTime(dailyPrintEnabled.checked ? time : "")
+            if (!dailyPrintError.text)
+                close()
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 10
+            CheckBox {
+                id: dailyPrintEnabled
+                objectName: "dailyPrintEnabled"
+                text: qsTr("Печат всеки ден")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                enabled: dailyPrintEnabled.checked
+                LedgerText {
+                    text: qsTr("Час (24-часов формат)")
+                    Layout.fillWidth: true
+                }
+                LedgerField {
+                    id: dailyPrintTime
+                    objectName: "dailyPrintTime"
+                    Layout.preferredWidth: 78
+                    maximumLength: 5
+                    placeholderText: "18:00"
+                    Accessible.name: qsTr("Час (24-часов формат)")
+                    horizontalAlignment: TextInput.AlignHCenter
+                    onAccepted: dailyPrintDialog.saveSchedule()
+                }
+            }
+            LedgerText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Използва принтера по подразбиране. В 00:00 печата току-що приключилия ден.")
+                color: win.muted
+            }
+            LedgerText {
+                Layout.fillWidth: true
+                visible: text !== ""
+                wrapMode: Text.Wrap
+                text: win.preferences?.dailyPrintStatus || ""
+                color: win.muted
+            }
+            LedgerText {
+                id: dailyPrintError
+                Layout.fillWidth: true
+                visible: text !== ""
+                wrapMode: Text.Wrap
+                color: win.warningColor
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                LedgerButton { text: qsTr("Отказ"); onClicked: dailyPrintDialog.close() }
+                LedgerButton {
+                    objectName: "saveDailyPrintSchedule"
+                    primary: true
+                    text: qsTr("Запази")
+                    onClicked: dailyPrintDialog.saveSchedule()
                 }
             }
         }

@@ -6,8 +6,8 @@ from math import floor
 
 from PySide6.QtCore import QMarginsF, QRectF, Qt
 from PySide6.QtGui import QFont, QFontMetricsF, QPageLayout, QPageSize, QPainter, QTextDocument, QTextOption
-from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter
-from PySide6.QtWidgets import QDialog
+from PySide6.QtPrintSupport import QAbstractPrintDialog, QPrintDialog, QPrinter, QPrinterInfo
+from PySide6.QtWidgets import QApplication, QDialog
 
 from .i18n import localized
 
@@ -70,14 +70,26 @@ def _table_markup(columns, rows, overview, page_width):
     return header, body
 
 
-def _printer():
-    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+def _printer(info=None):
+    printer = (QPrinter(QPrinter.PrinterMode.HighResolution) if info is None
+               else QPrinter(info, QPrinter.PrinterMode.HighResolution))
     printer.setPageLayout(QPageLayout(
         QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Landscape,
         QMarginsF(10, 10, 10, 10), QPageLayout.Unit.Millimeter,
     ))
     return printer
 
+
+def automatic_printer():
+    info = QPrinterInfo.defaultPrinter()
+    if info.isNull():
+        raise OSError(localized("Задай принтер по подразбиране за автоматичния печат."))
+    if info.printerName().casefold() in {"microsoft print to pdf", "microsoft xps document writer", "fax"}:
+        raise OSError(localized("Задай физически принтер по подразбиране за автоматичния печат."))
+    printer = _printer(info)
+    if not printer.isValid():
+        raise OSError(localized("Принтерът по подразбиране е недостъпен."))
+    return printer
 
 def _document(width, header, rows):
     document = QTextDocument()
@@ -149,3 +161,9 @@ def print_table(columns, rows, overview) -> bool:
         return False
     _print_table(printer, columns, rows, overview)
     return True
+
+
+def cancel_manual_print_dialog():
+    dialog = QApplication.activeModalWidget()
+    if isinstance(dialog, QPrintDialog):
+        dialog.reject()
