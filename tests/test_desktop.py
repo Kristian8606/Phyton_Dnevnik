@@ -30,6 +30,91 @@ def visual_item(root: QQuickItem, name: str) -> QQuickItem | None:
 
 
 class DesktopTests(unittest.TestCase):
+    def test_past_entry_requires_explicit_mode_and_confirmation_without_reusing_todays_draft(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        past = today - timedelta(days=2)
+        other = today - timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "ledger.sqlite3"
+            ledger = Ledger(path)
+            ledger.save(past, {"income": "25"})
+            ledger.save(other, {"income": "10"})
+            engine, controller = make_window(path, session_enabled=True, active_username="Ани")
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                app.processEvents()
+
+                def click(name):
+                    item = visual_item(root, name)
+                    self.assertIsNotNone(item, name)
+                    self.assertTrue(item.isVisible(), name)
+                    point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                     point.toPoint())
+                    QTest.qWait(30)
+
+                income = visual_item(root, "entry_income")
+                save = visual_item(root, "saveOperationButton")
+                self.assertEqual(controller.goTo(past.isoformat()), "")
+                self.assertEqual(save.property("text"), "Запиши за днес")
+                income.setProperty("text", "100")
+                income.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Return)
+                self.assertEqual(controller.dateIso, today.isoformat())
+                self.assertEqual(ledger.day(today).rows[0]["income"].value, 10000)
+                self.assertEqual(ledger.day(past).summary["cash"], 2500)
+
+                income.setProperty("text", "55 Незавършен запис за днес")
+                self.assertEqual(controller.goTo(past.isoformat()), "")
+                click("beginPastEntry")
+                self.assertEqual(income.property("text"), "")
+                self.assertEqual(save.property("text"), f"Запиши за {past:%d.%m}")
+                income.setProperty("text", "35 Пропуснат приход")
+                click("saveOperationButton")
+                self.assertTrue(visual_item(root, "confirmPastEntry").isVisible())
+                QTest.keyClick(window, Qt.Key.Key_Escape)
+                QTest.qWait(30)
+                confirm = visual_item(root, "confirmPastEntry")
+                self.assertFalse(confirm and confirm.isVisible())
+                self.assertEqual(income.property("text"), "35 Пропуснат приход")
+                self.assertEqual(ledger.day(past).summary["cash"], 2500)
+                self.assertEqual(controller.goTo(other.isoformat()), "")
+                self.assertEqual(save.property("text"), "Запиши за днес")
+                self.assertEqual(income.property("text"), "55 Незавършен запис за днес")
+                click("beginPastEntry")
+                self.assertEqual(income.property("text"), "")
+                click("cancelPastEntry")
+
+                self.assertEqual(controller.goTo(past.isoformat()), "")
+                click("beginPastEntry")
+                self.assertEqual(income.property("text"), "35 Пропуснат приход")
+                income.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Return)
+                QTest.qWait(30)
+                self.assertEqual(ledger.day(past).summary["cash"], 2500)
+                click("confirmPastEntry")
+                self.assertEqual(controller.dateIso, past.isoformat())
+                self.assertEqual(save.property("text"), "Запиши за днес")
+                self.assertEqual(income.property("text"), "55 Незавършен запис за днес")
+                self.assertEqual(ledger.day(past).summary["cash"], 6000)
+                self.assertEqual(ledger.day(past).rows[1]["income"].note, "Пропуснат приход")
+                self.assertEqual(ledger.day(today).carried_cash, 7000)
+                self.assertEqual(ledger.workers_between(past, today), {today.isoformat(): ["Ани"]})
+                self.assertEqual(Ledger(ledger.automatic_archive_path()).day(past).summary["cash"], 6000)
+
+                self.assertEqual(controller.goTo(other.isoformat()), "")
+                self.assertFalse(controller.savePastDraft(past.isoformat(), {"income": "1"})["ok"])
+                self.assertEqual(controller.goTo(past.isoformat()), "")
+                ledger.close_revision(ledger.revision_snapshot(other))
+                denied = controller.savePastDraft(past.isoformat(), {"income": "1"})
+                self.assertFalse(denied["ok"])
+                self.assertIn("приключен период", denied["message"])
+                self.assertFalse(ledger.day(past).rows)
+            finally:
+                window.close()
+
     def test_midnight_signs_out_and_restores_pending_work_only_for_the_same_user(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         before_midnight = datetime(2026, 12, 4, 23, 59)

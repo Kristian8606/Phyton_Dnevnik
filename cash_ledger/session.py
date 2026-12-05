@@ -58,7 +58,7 @@ class DesktopSession(QObject):
         if self._work_engine is not None and now.date() != self._signed_in_day:
             window = self._work_engine.rootObjects()[0]
             pending = window.pendingInput().toVariant()
-            if pending["correction"] or any(value.strip() for value in pending["entry"].values()):
+            if pending["correction"] or pending["past"] or any(value.strip() for value in pending["entry"].values()):
                 key = username_key(window.property("activeUsername"))
                 edit = window.property("controller").pending_edit() if pending["correction"] else None
                 self._pending_input[key] = pending, edit

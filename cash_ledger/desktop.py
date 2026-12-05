@@ -492,8 +492,19 @@ class LedgerWindow(QObject):
 
     @Slot("QVariantMap", result="QVariantMap")
     def saveDraft(self, fields):
+        today = date.today()
+        return self._save_draft(today, today, fields)
+
+    @Slot(str, "QVariantMap", result="QVariantMap")
+    def savePastDraft(self, iso, fields):
+        today = date.today()
+        if iso != self.dateIso or self._day >= today:
+            return {"ok": False, "message": localized("Избери отново миналия ден, за който въвеждаш операция.")}
+        return self._save_draft(self._day, today, fields)
+
+    def _save_draft(self, day, worked_on, fields):
         try:
-            result = self._ledger.save(date.today(), fields, worker=self._active_username)
+            result = self._ledger.save(day, fields, worker=self._active_username, worked_on=worked_on)
         except ValidationError as error:
             return {"ok": False, "message": str(error)}
         except sqlite3.Error as error:
@@ -502,7 +513,7 @@ class LedgerWindow(QObject):
         message = (localized("Записана е 1 операция.") if result.count == 1
                    else localized("Записани са {count} операции.").format(count=result.count))
         archive_error = self._archive_saved_operations()
-        refresh_error = self.goToday()
+        refresh_error = self._select(day)
         return {"ok": True, "cleared": list(result.cleared), "pledge": result.next_pledge or "",
                 "message": " ".join(filter(None, (message, archive_error, refresh_error))),
                 "warning": bool(archive_error or refresh_error)}

@@ -539,7 +539,8 @@ class Ledger:
                 workers[row["day"]].append(row["username"])
         return dict(workers)
 
-    def save(self, day: date, fields: Mapping[str, str], *, worker: str = "") -> SaveResult:
+    def save(self, day: date, fields: Mapping[str, str], *,
+             worker: str = "", worked_on: date | None = None) -> SaveResult:
         fields = _checked_fields(fields)
         iso = day.isoformat()
         records = {block: record for block in BLOCKS if (record := _draft_record(block, iso, fields))}
@@ -557,7 +558,7 @@ class Ledger:
                 columns = ", ".join(BLOCKS[block][1])
                 placeholders = ", ".join("?" for _ in record)
                 db.execute(f"INSERT INTO {block} (day, {columns}) VALUES ({placeholders})", record)
-            _record_worker(db, day, worker)
+            _record_worker(db, worked_on or day, worker)
 
         cleared = tuple(key for block in records for key in BLOCKS[block][0])
         next_pledge = None
