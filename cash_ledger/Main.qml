@@ -746,103 +746,190 @@ ApplicationWindow {
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                            delegate: Row {
+                            property var expandedNote: null
+
+                            function toggleNote(row, column) {
+                                if (expandedNote?.row === row && expandedNote.column === column) {
+                                    expandedNote = null
+                                    return
+                                }
+
+                                expandedNote = {row: row, column: column}
+                                Qt.callLater(() => {
+                                    if (expandedNote?.row === row) {
+                                        forceLayout()
+                                        positionViewAtIndex(row, ListView.Contain)
+                                    }
+                                })
+                            }
+
+                            Connections {
+                                target: operations.model
+                                function onModelAboutToBeReset() { operations.expandedNote = null }
+                            }
+
+                            delegate: Item {
                                 id: operation
                                 required property int index
                                 required property var cells
-                                height: cells.reduce((tallest, cell, index) => {
-                                    const metrics = win.controller.columns[index].weight ? weightFont : valueFont
-                                    const main = cell.text ? Math.ceil(metrics.height) : 0
-                                    const details = Number(Boolean(cell.price)) + Number(Boolean(cell.note))
-                                    return Math.max(tallest, main + details * Math.ceil(detailFont.height))
-                                }, Math.ceil(valueFont.height)) + 4
-                                Repeater {
-                                    model: win.controller.columns
-                                    delegate: ColumnCell {
-                                        id: bodyCell
-                                        required property int index
-                                        required property var modelData
-                                        readonly property var value: operation.cells[index]
-                                        objectName: "saved_" + operation.index + "_" + modelData.key
-                                        readonly property bool isSearchMatch: win.searchSelection !== null &&
-                                            win.searchSelection.iso === win.controller.dateIso &&
-                                            win.searchSelection.block === modelData.block &&
-                                            win.searchSelection.id === value.operationId
-                                        width: win.cellWidth(index)
-                                        height: operation.height
-                                        color: isSearchMatch ? win.matchSurface :
-                                               (editClick.containsMouse ? win.positiveBg : (operation.index % 2 ? win.alternate : win.paper))
-                                        divided: index !== 0
-                                        groupDivider: modelData.split
+                                readonly property int noteColumn: operations.expandedNote?.row === index
+                                                                  ? operations.expandedNote.column : -1
+                                width: operations.width
+                                height: operationRow.height + notePanel.height
+
+                                Row {
+                                    id: operationRow
+                                    height: cells.reduce((tallest, cell, index) => {
+                                        const metrics = win.controller.columns[index].weight ? weightFont : valueFont
+                                        const main = cell.text ? Math.ceil(metrics.height) : 0
+                                        const details = Number(Boolean(cell.price)) + Number(Boolean(cell.note))
+                                        return Math.max(tallest, main + details * Math.ceil(detailFont.height))
+                                    }, Math.ceil(valueFont.height)) + 4
+                                    Repeater {
+                                        model: win.controller.columns
+                                        delegate: ColumnCell {
+                                            id: bodyCell
+                                            required property int index
+                                            required property var modelData
+                                            readonly property var value: operation.cells[index]
+                                            objectName: "saved_" + operation.index + "_" + modelData.key
+                                            readonly property bool isSearchMatch: win.searchSelection !== null &&
+                                                win.searchSelection.iso === win.controller.dateIso &&
+                                                win.searchSelection.block === modelData.block &&
+                                                win.searchSelection.id === value.operationId
+                                            width: win.cellWidth(index)
+                                            height: operationRow.height
+                                            color: isSearchMatch ? win.matchSurface :
+                                                   (editClick.containsMouse ? win.positiveBg : (operation.index % 2 ? win.alternate : win.paper))
+                                            divided: index !== 0
+                                            groupDivider: modelData.split
+                                            Rectangle {
+                                                width: parent.width
+                                                height: 2
+                                                color: win.matchEdge
+                                                visible: bodyCell.isSearchMatch
+                                            }
+
+                                            MouseArea {
+                                                id: editClick
+                                                anchors.fill: parent
+                                                enabled: bodyCell.value.operationId !== ""
+                                                hoverEnabled: enabled
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: win.openOperation(bodyCell.modelData.block, bodyCell.value.operationId, bodyCell.modelData.key)
+                                            }
+                                            Column {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.verticalCenterOffset: -0.5
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                LedgerText {
+                                                    width: parent.width
+                                                    text: bodyCell.value.text
+                                                    visible: text !== ""
+                                                    horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
+                                                    font: bodyCell.modelData.weight ? weightFont.font : valueFont.font
+                                                    height: Math.ceil(bodyCell.modelData.weight ? weightFont.height : valueFont.height)
+                                                }
+                                                LedgerText {
+                                                    width: parent.width
+                                                    height: Math.ceil(detailFont.height)
+                                                    visible: text !== ""
+                                                    text: bodyCell.value.price
+                                                    color: win.priceColor
+                                                    font: detailFont.font
+                                                    horizontalAlignment: Text.AlignRight
+                                                    HoverHandler { id: priceHover }
+                                                    ToolTip.visible: priceHover.hovered
+                                                    ToolTip.delay: 400
+                                                    ToolTip.text: bodyCell.value.calculation
+                                                }
+                                                Button {
+                                                    id: noteButton
+                                                    width: parent.width
+                                                    height: Math.ceil(detailFont.height)
+                                                    visible: text !== ""
+                                                    text: bodyCell.value.note
+                                                    padding: 0
+                                                    hoverEnabled: true
+                                                    background: null
+                                                    contentItem: LedgerText {
+                                                        text: noteButton.text
+                                                        color: win.accent
+                                                        font.pixelSize: detailFont.font.pixelSize
+                                                        font.underline: true
+                                                        elide: Text.ElideRight
+                                                        maximumLineCount: 1
+                                                        horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
+                                                    }
+                                                    ToolTip.visible: hovered && operation.noteColumn !== bodyCell.index
+                                                    ToolTip.delay: 400
+                                                    ToolTip.text: text
+                                                    onClicked: operations.toggleNote(operation.index, bodyCell.index)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Loader {
+                                    id: notePanel
+                                    y: operationRow.height
+                                    width: parent.width
+                                    height: item?.implicitHeight || 0
+                                    active: operation.noteColumn >= 0
+                                    visible: active
+                                    sourceComponent: Rectangle {
+                                        implicitHeight: noteLayout.implicitHeight + 16
+                                        color: win.positiveBg
                                         Rectangle {
+                                            anchors.bottom: parent.bottom
                                             width: parent.width
-                                            height: 2
-                                            color: win.matchEdge
-                                            visible: bodyCell.isSearchMatch
+                                            height: 1
+                                            color: win.line
                                         }
 
-                                        MouseArea {
-                                            id: editClick
-                                            anchors.fill: parent
-                                            enabled: bodyCell.value.operationId !== ""
-                                            hoverEnabled: enabled
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onClicked: win.openOperation(bodyCell.modelData.block, bodyCell.value.operationId, bodyCell.modelData.key)
-                                        }
-                                        Column {
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.verticalCenterOffset: -0.5
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            LedgerText {
-                                                width: parent.width
-                                                text: bodyCell.value.text
-                                                visible: text !== ""
-                                                horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
-                                                font: bodyCell.modelData.weight ? weightFont.font : valueFont.font
-                                                height: Math.ceil(bodyCell.modelData.weight ? weightFont.height : valueFont.height)
-                                            }
-                                            LedgerText {
-                                                width: parent.width
-                                                height: Math.ceil(detailFont.height)
-                                                visible: text !== ""
-                                                text: bodyCell.value.price
-                                                color: win.priceColor
-                                                font: detailFont.font
-                                                horizontalAlignment: Text.AlignRight
-                                                HoverHandler { id: priceHover }
-                                                ToolTip.visible: priceHover.hovered
-                                                ToolTip.delay: 400
-                                                ToolTip.text: bodyCell.value.calculation
-                                            }
-                                            Button {
-                                                id: noteButton
-                                                width: parent.width
-                                                height: Math.ceil(detailFont.height)
-                                                visible: text !== ""
-                                                text: bodyCell.value.note
-                                                padding: 0
-                                                hoverEnabled: true
-                                                background: null
-                                                contentItem: LedgerText {
-                                                    text: noteButton.text
+                                        ColumnLayout {
+                                            id: noteLayout
+                                            x: tableScroll.contentX + 12
+                                            y: 8
+                                            width: Math.max(0, tableScroll.width - 24)
+                                            spacing: 4
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                LedgerText {
+                                                    Layout.fillWidth: true
+                                                    text: qsTranslate("Dnevnik", win.controller.columns[operation.noteColumn]?.label || "")
                                                     color: win.accent
-                                                    font.pixelSize: detailFont.font.pixelSize
-                                                    font.underline: true
-                                                    elide: Text.ElideRight
-                                                    maximumLineCount: 1
-                                                    horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
+                                                    font.weight: Font.DemiBold
                                                 }
-                                                ToolTip.visible: hovered
-                                                ToolTip.delay: 400
-                                                ToolTip.text: text
-                                                onClicked: {
-                                                    noteDialog.title = qsTranslate("Dnevnik", bodyCell.modelData.label)
-                                                    noteText.text = text
-                                                    noteDialog.open()
+                                                LedgerButton {
+                                                    objectName: "collapseOperationNote"
+                                                    Layout.preferredWidth: 26
+                                                    Layout.preferredHeight: 24
+                                                    padding: 0
+                                                    quiet: true
+                                                    text: "×"
+                                                    Accessible.name: qsTr("Затвори")
+                                                    onClicked: operations.expandedNote = null
                                                 }
+                                            }
+                                            TextEdit {
+                                                objectName: "expandedOperationNote"
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: Math.ceil(contentHeight)
+                                                text: operation.cells[operation.noteColumn]?.note || ""
+                                                textFormat: TextEdit.PlainText
+                                                wrapMode: TextEdit.Wrap
+                                                readOnly: true
+                                                selectByMouse: true
+                                                font: valueFont.font
+                                                color: win.ink
+                                                selectionColor: win.actionFill
+                                                selectedTextColor: win.accentText
                                             }
                                         }
                                     }
@@ -1379,31 +1466,6 @@ ApplicationWindow {
                     primary: true
                     onClicked: restoreConfirm.confirmRestore()
                 }
-            }
-        }
-    }
-
-    RoundedDialog {
-        id: noteDialog
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        width: Math.min(440, win.width - 40)
-        contentItem: ScrollView {
-            implicitHeight: Math.max(54, Math.min(noteText.implicitHeight + 8, win.height / 2))
-            TextArea {
-                id: noteText
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.Wrap
-                color: win.ink
-                background: null
-            }
-        }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            LedgerButton {
-                text: qsTr("Затвори")
-                onClicked: noteDialog.close()
             }
         }
     }

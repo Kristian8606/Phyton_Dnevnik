@@ -683,6 +683,65 @@ class DesktopTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_operation_note_opens_between_rows_and_follows_the_clicked_cell(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        gold_note = " ".join(["Пръстен със зелен камък и допълнителна информация за клиента."] * 8)
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "ledger.sqlite3"
+            store = Ledger(database)
+            store.save(today, {"marker": "1", "contract": "00041", "interest": "40",
+                               "principal": "100", "gold": f"5 {gold_note}", "income": "25 Зареждане"})
+            store.save(today, {"contract": "00042", "interest": "5", "principal": "20"})
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.resize(1150, 650)
+                app.processEvents()
+
+                def click_note(key):
+                    cell = visual_item(root, f"saved_0_{key}")
+                    button = cell.childItems()[-1].childItems()[-1]
+                    point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                     point.toPoint())
+                    QTest.qWait(30)
+
+                next_row = visual_item(root, "saved_1_contract")
+                compact_y = next_row.mapToScene(QPointF()).y()
+                click_note("gold")
+                expanded = visual_item(root, "expandedOperationNote")
+                self.assertIsNotNone(expanded)
+                self.assertTrue(expanded.isVisible())
+                self.assertEqual(expanded.property("text"), gold_note)
+                self.assertGreater(expanded.property("lineCount"), 1)
+                self.assertGreater(next_row.mapToScene(QPointF()).y(), compact_y)
+                self.assertLess(expanded.mapToScene(QPointF(0, expanded.height())).y(),
+                                next_row.mapToScene(QPointF()).y())
+
+                click_note("income")
+                self.assertEqual(visual_item(root, "expandedOperationNote").property("text"), "Зареждане")
+                click_note("income")
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
+                self.assertEqual(next_row.mapToScene(QPointF()).y(), compact_y)
+
+                click_note("gold")
+                close_note = visual_item(root, "collapseOperationNote")
+                point = close_note.mapToScene(QPointF(close_note.width() / 2, close_note.height() / 2))
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                 point.toPoint())
+                QTest.qWait(30)
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
+
+                click_note("gold")
+                controller.shiftDay(-1)
+                controller.goToday()
+                app.processEvents()
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
+            finally:
+                window.close()
+
     def test_clicking_saved_weight_edits_only_its_operation(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:
