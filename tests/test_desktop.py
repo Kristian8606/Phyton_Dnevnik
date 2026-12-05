@@ -653,6 +653,36 @@ class DesktopTests(unittest.TestCase):
                 qInstallMessageHandler(handler)
 
 
+    def test_operation_table_compacts_plain_rows_and_keeps_sale_details_visible(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "ledger.sqlite3"
+            store = Ledger(database)
+            today = date.today()
+            store.save(today, {"marker": "1", "contract": "00041", "interest": "40",
+                               "principal": "100", "gold": "5 Пръстен"})
+            store.save(today, {"contract": "00042", "interest": "5", "principal": "20"})
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.resize(1350, 650)
+                app.processEvents()
+                sale = visual_item(root, "saved_0_gold")
+                plain = visual_item(root, "saved_1_contract")
+                self.assertIsNotNone(sale)
+                self.assertIsNotNone(plain)
+                self.assertLessEqual(plain.height(), 25)
+                self.assertLessEqual(sale.height(), 54)
+                self.assertLessEqual(sale.mapToScene(QPointF()).y(), 120)
+                details = sale.childItems()[-1]
+                self.assertEqual([line.property("text") for line in details.childItems() if line.isVisible()],
+                                 ["5,00", "28,00 €/г", "Пръстен"])
+                self.assertGreaterEqual(details.y(), 1)
+                self.assertLessEqual(details.y() + details.height(), sale.height() - 1)
+            finally:
+                window.close()
+
     def test_clicking_saved_weight_edits_only_its_operation(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:

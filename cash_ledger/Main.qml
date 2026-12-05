@@ -657,9 +657,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: 16
+            Layout.topMargin: 10
             spacing: 10
-
-            LedgerText { text: qsTr("Операции"); font.pixelSize: 23; font.weight: Font.DemiBold }
 
             Rectangle {
                 Layout.fillWidth: true
@@ -678,15 +677,20 @@ ApplicationWindow {
                     flickableDirection: Flickable.HorizontalFlick
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.horizontal: ScrollBar {
+                        id: tableHorizontalBar
                         policy: tableScroll.contentWidth > tableScroll.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                     }
+
+                    FontMetrics { id: valueFont; font.pixelSize: 13 }
+                    FontMetrics { id: weightFont; font.pixelSize: 15; font.bold: true }
+                    FontMetrics { id: detailFont; font.pixelSize: 11 }
 
                     Column {
                         width: tableScroll.contentWidth
 
                         Row {
                             id: groupHeader
-                            height: 28
+                            height: Math.ceil(valueFont.height) + 5
                             Repeater {
                                 model: win.groups
                                 delegate: ColumnCell {
@@ -704,7 +708,7 @@ ApplicationWindow {
 
                         Row {
                             id: columnHeader
-                            height: 31
+                            height: Math.ceil(valueFont.height) + 7
                             Repeater {
                                 model: win.controller.columns
                                 delegate: ColumnCell {
@@ -718,7 +722,8 @@ ApplicationWindow {
                                     groupDivider: modelData.split
                                     LedgerText {
                                         anchors.fill: parent
-                                        anchors.margins: 7
+                                        anchors.leftMargin: 7
+                                        anchors.rightMargin: 7
                                         text: qsTranslate("Dnevnik", heading.modelData.title) + (heading.modelData.side ? "  " + heading.modelData.side : "")
                                         horizontalAlignment: heading.modelData.number ? Text.AlignRight : Text.AlignLeft
                                         color: heading.modelData.side === "+" ? win.positive : (heading.modelData.side === "−" ? win.negative : win.ink)
@@ -735,7 +740,8 @@ ApplicationWindow {
                         ListView {
                             id: operations
                             width: tableScroll.contentWidth
-                            height: Math.max(0, tableScroll.height - groupHeader.height - columnHeader.height - entryRow.height - 10)
+                            height: Math.max(0, tableScroll.height - groupHeader.height - columnHeader.height -
+                                             entryRow.height - (tableHorizontalBar.visible ? tableHorizontalBar.height : 0))
                             model: win.controller.rows
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
@@ -744,8 +750,12 @@ ApplicationWindow {
                                 id: operation
                                 required property int index
                                 required property var cells
-                                height: cells.some(cell => cell.note && cell.price) ? 65 :
-                                        (cells.some(cell => cell.note || cell.price) ? 49 : 34)
+                                height: cells.reduce((tallest, cell, index) => {
+                                    const metrics = win.controller.columns[index].weight ? weightFont : valueFont
+                                    const main = cell.text ? Math.ceil(metrics.height) : 0
+                                    const details = Number(Boolean(cell.price)) + Number(Boolean(cell.note))
+                                    return Math.max(tallest, main + details * Math.ceil(detailFont.height))
+                                }, Math.ceil(valueFont.height)) + 4
                                 Repeater {
                                     model: win.controller.columns
                                     delegate: ColumnCell {
@@ -783,21 +793,24 @@ ApplicationWindow {
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.verticalCenter: parent.verticalCenter
+                                            anchors.verticalCenterOffset: -0.5
                                             anchors.leftMargin: 8
                                             anchors.rightMargin: 8
                                             LedgerText {
                                                 width: parent.width
                                                 text: bodyCell.value.text
+                                                visible: text !== ""
                                                 horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
-                                                font.pixelSize: bodyCell.modelData.weight ? 15 : 13
-                                                font.weight: bodyCell.modelData.weight ? Font.Bold : Font.Normal
+                                                font: bodyCell.modelData.weight ? weightFont.font : valueFont.font
+                                                height: Math.ceil(bodyCell.modelData.weight ? weightFont.height : valueFont.height)
                                             }
                                             LedgerText {
                                                 width: parent.width
+                                                height: Math.ceil(detailFont.height)
                                                 visible: text !== ""
                                                 text: bodyCell.value.price
                                                 color: win.priceColor
-                                                font.pixelSize: 11
+                                                font: detailFont.font
                                                 horizontalAlignment: Text.AlignRight
                                                 HoverHandler { id: priceHover }
                                                 ToolTip.visible: priceHover.hovered
@@ -807,7 +820,7 @@ ApplicationWindow {
                                             Button {
                                                 id: noteButton
                                                 width: parent.width
-                                                height: visible ? 15 : 0
+                                                height: Math.ceil(detailFont.height)
                                                 visible: text !== ""
                                                 text: bodyCell.value.note
                                                 padding: 0
@@ -816,9 +829,10 @@ ApplicationWindow {
                                                 contentItem: LedgerText {
                                                     text: noteButton.text
                                                     color: win.accent
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: detailFont.font.pixelSize
                                                     font.underline: true
                                                     elide: Text.ElideRight
+                                                    maximumLineCount: 1
                                                     horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
                                                 }
                                                 ToolTip.visible: hovered
@@ -838,7 +852,7 @@ ApplicationWindow {
 
                         Row {
                             id: entryRow
-                            height: 40
+                            height: Math.ceil(valueFont.height) + 17
                             Repeater {
                                 id: entries
                                 model: win.controller.columns
@@ -858,6 +872,8 @@ ApplicationWindow {
                                         objectName: "entry_" + inputCell.modelData.key
                                         anchors.fill: parent
                                         anchors.margins: 4
+                                        anchors.topMargin: 3
+                                        anchors.bottomMargin: 3
                                         placeholderText: qsTranslate("Dnevnik", inputCell.modelData.title)
                                         Accessible.name: qsTranslate("Dnevnik", inputCell.modelData.label)
                                         Accessible.description: invalid ? win.weightProblem : ""
@@ -866,7 +882,7 @@ ApplicationWindow {
                                         selectedTextColor: win.accentText
                                         selectionColor: win.actionFill
                                         selectByMouse: true
-                                        font.pixelSize: 13
+                                        font: valueFont.font
                                         invalid: inputCell.modelData.weight && text.trim() !== "" && win.weightProblem !== ""
                                         onTextChanged: {
                                             if (inputCell.modelData.weight || inputCell.modelData.key === "marker")
