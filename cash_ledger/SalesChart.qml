@@ -25,7 +25,7 @@ Rectangle {
     readonly property int labelSpace: overview ? 44 : 32
     readonly property var averageSeries: series.find(item => item.key === "dailyAverage")
     readonly property var barSeries: series.filter(item => item.key !== "dailyAverage")
-    readonly property int averageHeight: averageSeries ? 60 : 0
+    readonly property int averageHeight: averageSeries ? 68 : 0
     readonly property var limits: {
         let primary = 0
         let secondary = 0
@@ -131,7 +131,7 @@ Rectangle {
             readonly property int barBottomMargin: chart.labelSpace + chart.averageHeight
             readonly property real leftGutter: Math.ceil(Math.max(
                 axisFont.advanceWidth(chart.tick(chart.limits.primary) + " " + chart.unit),
-                chart.averageSeries ? axisFont.advanceWidth(averageAxisTop.text) : 0
+                chart.averageSeries ? axisFont.advanceWidth(chart.secondaryUnit) : 0
             )) + 7
             readonly property real rightGutter: chart.hasSecondaryScale
                 ? Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit)) + 7 : 0
@@ -280,7 +280,7 @@ Rectangle {
                 readonly property real intervalWidth: width / Math.max(1, chart.periods.length)
 
                 function position(amount) {
-                    return height - 7 - Math.max(0, height - 16) * (amount ?? 0) / maximum
+                    return height - 7 - Math.max(0, height - 32) * (amount ?? 0) / maximum
                 }
 
                 Rectangle {
@@ -331,23 +331,29 @@ Rectangle {
                             radius: width / 2
                             color: averageTrack.ink
                         }
+                        AxisLabel {
+                            objectName: "statisticsAverageValue_" + averagePoint.index
+                            visible: averagePoint.amount !== null
+                            width: Math.max(0, averageTrack.intervalWidth - 3)
+                            height: 15
+                            x: -width / 2
+                            y: -height - 5
+                            text: chart.formatted(averagePoint.amount, false)
+                            color: averageTrack.ink
+                            font.weight: averagePoint.index === chart.selectedPeriod ? Font.DemiBold : Font.Normal
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 8
+                        }
                     }
                 }
             }
             AxisLabel {
-                id: averageAxisTop
+                objectName: chart.averageSeries ? "statisticsDailyAverageUnit" : ""
                 visible: averageTrack.visible
                 width: plot.leftGutter - 4
                 y: averageTrack.y + 3
-                text: chart.tick(averageTrack.maximum) + " " + chart.secondaryUnit
+                text: chart.secondaryUnit
                 color: averageTrack.ink
-                horizontalAlignment: Text.AlignRight
-            }
-            AxisLabel {
-                visible: averageTrack.visible
-                width: plot.leftGutter - 4
-                y: averageTrack.y + averageTrack.position(0) - height / 2
-                text: "0"
                 horizontalAlignment: Text.AlignRight
             }
         }

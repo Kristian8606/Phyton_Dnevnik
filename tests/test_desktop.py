@@ -102,6 +102,11 @@ class DesktopTests(unittest.TestCase):
                 self.assertIsNone(visual_item(overview, "statisticsBar_0_dailyAverage"))
                 self.assertTrue(visual_item(average_track, "statisticsAveragePoint_0").isVisible())
                 self.assertLess(average_track.property("maximum"), total_bar.property("maximum"))
+                average = controller.periodStatistics(today.year)["periods"][0]["profit"]["dailyAverage"]
+                label = visual_item(average_track, "statisticsAverageValue_0")
+                self.assertIsNotNone(label)
+                self.assertEqual(label.property("text"), f"{average // 100},{average % 100:02d} €")
+                self.assertEqual(visual_item(overview, "statisticsDailyAverageUnit").property("text"), "€/ден")
                 self.assertEqual(visual_item(overview, "statisticsPeriodProfit_0").property("text"), "93 €")
                 for chart in (gold, silver, electronics):
                     self.assertIsNone(visual_item(chart, "statisticsPeriodProfit_0"))
