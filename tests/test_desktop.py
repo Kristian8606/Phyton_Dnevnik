@@ -301,6 +301,49 @@ class DesktopTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_two_day_statistics_keep_small_positive_values_visible_at_the_minimum_window_size(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "dnevnik.sqlite3"
+            ledger = Ledger(path)
+            ledger.save(yesterday, {"marker": "1", "contract": "11", "interest": "800",
+                                     "principal": "100", "gold": "5"})
+            ledger.save(today, {"marker": "1", "contract": "12", "interest": "0,30",
+                                "principal": "20", "newGold": "1"})
+            ledger.save(today, {"marker": "1", "contract": "13", "interest": "0",
+                                "principal": "100", "silver": "9"})
+            ledger.save(today, {"marker": "1", "contract": "14", "interest": "18", "principal": "50"})
+            engine, controller = make_window(path)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.resize(760, 520)
+                window.findChild(QObject, "navigationTabs").setProperty("currentIndex", 3)
+                app.processEvents()
+                gold = visual_item(root, "statisticsGold")
+                new_gold = visual_item(gold, "statisticsBar_0_newGold")
+                self.assertEqual(new_gold.property("amount"), 30)
+                self.assertLess(new_gold.height(), 1)
+                marker = visual_item(new_gold, "statisticsSmallBarMarker")
+                self.assertIsNotNone(marker)
+                self.assertTrue(marker.isVisible())
+                self.assertGreaterEqual(marker.height(), 2)
+
+                silver = visual_item(root, "statisticsSilver")
+                self.assertFalse(visual_item(silver, "statisticsBar_0_silver").isVisible())
+                self.assertTrue(visual_item(silver, "statisticsBar_0_totalSilver").isVisible())
+                electronics = visual_item(root, "statisticsElectronics")
+                self.assertEqual(visual_item(electronics, "statisticsBar_0_other").property("amount"), 1800)
+                scroll_bar = visual_item(root, "statisticsScrollBar")
+                self.assertTrue(scroll_bar.property("contentItem").opacity() > 0)
+                scroll_bar.setProperty("position", 1 - scroll_bar.property("size"))
+                app.processEvents()
+                self.assertLessEqual(electronics.mapToScene(QPointF(0, electronics.height())).y(), window.height())
+            finally:
+                window.close()
+
     def test_metal_grams_use_one_scale_and_stay_below_the_larger_amount_per_period(self):
         app = QGuiApplication.instance() or QGuiApplication([])
 

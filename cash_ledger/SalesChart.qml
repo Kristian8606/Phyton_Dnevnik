@@ -223,6 +223,7 @@ Rectangle {
                                 Repeater {
                                     model: chart.barSeries
                                     Rectangle {
+                                        id: bar
                                         required property var modelData
                                         objectName: "statisticsBar_" + periodButton.index + "_" + modelData.key
                                         readonly property real amount: chart.value(periodButton.modelData, modelData) || 0
@@ -233,6 +234,16 @@ Rectangle {
                                         visible: amount > 0
                                         radius: Math.min(width / 2, 4)
                                         color: modelData.color
+
+                                        Rectangle {
+                                            objectName: "statisticsSmallBarMarker"
+                                            anchors.bottom: bar.bottom
+                                            width: bar.width
+                                            height: 2
+                                            radius: 1
+                                            visible: bar.amount > 0 && bar.height < height
+                                            color: bar.color
+                                        }
                                     }
                                 }
                             }
