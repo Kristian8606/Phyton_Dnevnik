@@ -21,14 +21,14 @@ Rectangle {
     border.color: tones.line
     implicitHeight: content.implicitHeight + 24
 
-    readonly property bool hasSecondary: series.some(item => item.secondary)
-    readonly property int labelSpace: 32 + series.length * 12
+    readonly property bool hasSecondaryScale: series.some(item => item.measure === "weight")
+    readonly property int labelSpace: overview ? 44 : 32
     readonly property var limits: {
         let primary = 0
         let secondary = 0
         for (const period of periods) {
             for (const item of series) {
-                if (item.secondary)
+                if (item.measure === "weight")
                     secondary = Math.max(secondary, value(period, item))
                 else
                     primary = Math.max(primary, value(period, item))
@@ -126,7 +126,7 @@ Rectangle {
             Layout.fillHeight: true
             Layout.preferredHeight: (chart.overview ? 84 : 75) + chart.labelSpace + chart.extraPlotHeight
             readonly property real leftGutter: Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.primary) + " " + chart.unit)) + 7
-            readonly property real rightGutter: chart.hasSecondary
+            readonly property real rightGutter: chart.hasSecondaryScale
                 ? Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit)) + 7 : 0
 
             Item {
@@ -159,7 +159,7 @@ Rectangle {
                         horizontalAlignment: Text.AlignRight
                     }
                     AxisLabel {
-                        visible: chart.hasSecondary
+                        visible: chart.hasSecondaryScale
                         anchors.right: parent.right
                         width: Math.max(0, plot.rightGutter - 4)
                         text: index === 0 ? chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit
@@ -206,8 +206,9 @@ Rectangle {
                                     model: chart.series
                                     Rectangle {
                                         required property var modelData
+                                        objectName: "statisticsBar_" + periodButton.index + "_" + modelData.key
                                         readonly property real amount: chart.value(periodButton.modelData, modelData) || 0
-                                        readonly property real maximum: modelData.secondary ? chart.limits.secondary : chart.limits.primary
+                                        readonly property real maximum: modelData.measure === "weight" ? chart.limits.secondary : chart.limits.primary
                                         width: Math.min(37, Math.max(2, (periodButton.width * 0.62 - (chart.series.length - 1) * 2) / chart.series.length))
                                         height: Math.max(0, (periodButton.height - chart.labelSpace - 4) * amount / maximum)
                                         anchors.bottom: parent.bottom
@@ -238,17 +239,15 @@ Rectangle {
                                     font.weight: periodButton.selected ? Font.DemiBold : Font.Normal
                                     font.pixelSize: width < 35 ? 9 : 10
                                 }
-                                Repeater {
-                                    model: chart.series
-                                    AxisLabel {
-                                        required property var modelData
-                                        width: parent.width
-                                        height: 12
-                                        text: chart.shortValue(chart.value(periodButton.modelData, modelData), width - 2)
-                                        color: Qt.tint(chart.tones.ink, Qt.rgba(modelData.color.r, modelData.color.g, modelData.color.b, 0.38))
-                                        fontSizeMode: Text.HorizontalFit
-                                        minimumPixelSize: 8
-                                    }
+                                AxisLabel {
+                                    objectName: chart.overview ? "statisticsPeriodProfit_" + periodButton.index : ""
+                                    visible: chart.overview
+                                    width: parent.width
+                                    height: 12
+                                    text: chart.shortValue(periodButton.modelData.profit.total, width - 2)
+                                    color: chart.tones.ink
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 8
                                 }
                             }
                         }
