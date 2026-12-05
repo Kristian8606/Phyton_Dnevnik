@@ -29,6 +29,29 @@ def visual_item(root: QQuickItem, name: str) -> QQuickItem | None:
 
 
 class DesktopTests(unittest.TestCase):
+    def test_monthly_daily_average_uses_calendar_days_and_elapsed_days_in_the_current_month(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+
+        class LocalDate(date):
+            @classmethod
+            def today(cls):
+                return cls(2028, 3, 3)
+
+        with TemporaryDirectory() as temporary, patch("cash_ledger.desktop.date", LocalDate):
+            path = Path(temporary) / "dnevnik.sqlite3"
+            ledger = Ledger(path)
+            ledger.save(date(2028, 1, 1), {"contract": "11", "interest": "155", "principal": "100"})
+            ledger.save(date(2028, 2, 29), {"marker": "1", "contract": "12", "interest": "290", "principal": "0"})
+            ledger.save(date(2028, 3, 1), {"contract": "13", "interest": "20", "principal": "100"})
+            engine, controller = make_window(path, visible=False)
+            try:
+                report = controller.salesStatistics(2028)
+                months = report["months"]
+                self.assertEqual([month["profit"]["dailyAverage"] for month in months[:3]], [500, 1000, 667])
+                self.assertTrue(months[3]["future"])
+            finally:
+                engine.rootObjects()[0].close()
+
     def test_statistics_shows_profit_and_combined_metal_weights_at_the_same_time(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         today = date.today()
@@ -40,6 +63,7 @@ class DesktopTests(unittest.TestCase):
             ledger.save(today, {"marker": "1", "contract": "14", "interest": "8", "principal": "20", "newSilver": "3,5"})
             ledger.save(today, {"marker": "1", "contract": "12", "interest": "18", "principal": "90"})
             ledger.save(today, {"contract": "15", "interest": "15", "principal": "50", "income": "200"})
+            ledger.save(date(today.year - 1, 12, 31), {"contract": "17", "interest": "30", "principal": "50"})
             engine, controller = make_window(path)
             window = engine.rootObjects()[0]
             try:
@@ -65,9 +89,18 @@ class DesktopTests(unittest.TestCase):
                     series = chart.property("series").toVariant()
                     self.assertEqual(len(series), 3)
                     self.assertEqual(series[2]["key"], weight_key)
-                    self.assertTrue(chart.property("hasWeight"))
-                self.assertFalse(overview.property("hasWeight"))
-                self.assertFalse(electronics.property("hasWeight"))
+                    self.assertTrue(chart.property("hasSecondary"))
+                self.assertTrue(overview.property("hasSecondary"))
+                self.assertEqual(overview.property("series").toVariant()[1]["key"], "dailyAverage")
+                self.assertEqual(overview.property("secondaryUnit"), "€/ден")
+                self.assertFalse(electronics.property("hasSecondary"))
+
+                tabs = window.findChild(QObject, "navigationTabs")
+                tabs.setProperty("currentIndex", 0)
+                statistics = visual_item(root, "statisticsScreen")
+                statistics.setProperty("selectedYear", today.year - 1)
+                tabs.setProperty("currentIndex", 3)
+                self.assertEqual(visual_item(root, "statisticsYear").property("displayText"), str(today.year - 1))
             finally:
                 window.close()
 

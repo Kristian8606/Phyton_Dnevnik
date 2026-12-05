@@ -1,5 +1,6 @@
 """Qt bindings for the ledger screen."""
 
+from calendar import monthrange
 from datetime import date, timedelta
 from pathlib import Path
 import sqlite3
@@ -197,8 +198,13 @@ class LedgerWindow(QObject):
         months = []
         for month, values in enumerate(statistics.sales, start=1):
             month_key = f"{year:04d}-{month:02d}"
+            first_day = date(year, month, 1)
+            future = first_day > today
             profit = {kind: values.get(kind, (0, 0))[0] for kind in categories}
             profit["total"] = statistics.profit[month - 1]
+            days = today.day if (year, month) == (today.year, today.month) else monthrange(year, month)[1]
+            cents, remainder = divmod(profit["total"], days)
+            profit["dailyAverage"] = 0 if future else cents + (2 * remainder >= days)
             weight = {kind: values.get(kind, (0, 0))[1] for kind in WEIGHTS}
             weight["totalGold"] = weight["gold"] + weight["newGold"]
             weight["totalSilver"] = weight["silver"] + weight["newSilver"]
@@ -209,7 +215,7 @@ class LedgerWindow(QObject):
                 "weight": weight,
                 "incompleteSales": month_key <= (statistics.incomplete_sales_through or ""),
                 "incompleteProfit": month_key <= (statistics.incomplete_profit_through or ""),
-                "future": date(year, month, 1) > today,
+                "future": future,
             })
         return {"ok": True, "firstYear": min(first_year, today.year), "year": year,
                 "months": months, "partial": any(m["incompleteSales"] or m["incompleteProfit"] for m in months)}

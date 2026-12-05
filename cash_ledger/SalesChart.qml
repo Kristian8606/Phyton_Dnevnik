@@ -11,7 +11,7 @@ Rectangle {
     required property var series
     required property var tones
     required property int selectedMonth
-    property string weightUnit: ""
+    property string secondaryUnit: ""
     property bool overview: false
     property real extraPlotHeight: 0
     signal monthChosen(int index)
@@ -21,19 +21,21 @@ Rectangle {
     border.color: tones.line
     implicitHeight: content.implicitHeight + 24
 
-    readonly property bool hasWeight: series.some(item => item.measure === "weight")
+    readonly property bool hasSecondary: series.some(item => item.secondary)
     readonly property var limits: {
-        let money = 0
-        let grams = 0
+        let primary = 0
+        let secondary = 0
         for (const month of months) {
+            if (month.future)
+                continue
             for (const item of series) {
-                if (item.measure === "weight")
-                    grams = Math.max(grams, value(month, item))
+                if (item.secondary)
+                    secondary = Math.max(secondary, value(month, item))
                 else
-                    money = Math.max(money, value(month, item))
+                    primary = Math.max(primary, value(month, item))
             }
         }
-        return {profit: scaleLimit(money), weight: scaleLimit(grams)}
+        return {primary: scaleLimit(primary), secondary: scaleLimit(secondary)}
     }
 
     function scaleLimit(maximum) {
@@ -47,9 +49,9 @@ Rectangle {
         return item.measure === "weight" ? month.weight[item.key] : month.profit[item.key]
     }
 
-    function formatted(value, measure) {
+    function formatted(value, secondary) {
         return (value / 100).toLocaleString(Qt.locale(localeName), "f", 2) + " " +
-               (measure === "weight" ? weightUnit : unit)
+               (secondary ? secondaryUnit : unit)
     }
 
     function tick(value) {
@@ -59,7 +61,7 @@ Rectangle {
     function monthValue(month) {
         if (!month || month.future || incomplete(month))
             return "—"
-        return formatted(series.filter(item => item.measure !== "weight").reduce((sum, item) => sum + value(month, item), 0))
+        return formatted(series.filter(item => !item.secondary).reduce((sum, item) => sum + value(month, item), 0))
     }
 
     function incomplete(month) {
@@ -71,7 +73,7 @@ Rectangle {
             return qsTr("Непълни данни")
         if (series.length === 1)
             return monthValue(month)
-        return series.map(item => item.label + " " + formatted(value(month, item), item.measure)).join(" · ")
+        return series.map(item => item.label + " " + formatted(value(month, item), item.secondary)).join(" · ")
     }
 
     FontMetrics {
@@ -113,9 +115,9 @@ Rectangle {
             id: plot
             Layout.fillWidth: true
             Layout.preferredHeight: (chart.overview ? 103 : 94) + chart.extraPlotHeight
-            readonly property real leftGutter: Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.profit) + " " + chart.unit)) + 7
-            readonly property real rightGutter: chart.hasWeight
-                ? Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.weight) + " " + chart.weightUnit)) + 7 : 0
+            readonly property real leftGutter: Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.primary) + " " + chart.unit)) + 7
+            readonly property real rightGutter: chart.hasSecondary
+                ? Math.ceil(axisFont.advanceWidth(chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit)) + 7 : 0
 
             Item {
                 anchors.fill: graph
@@ -142,16 +144,16 @@ Rectangle {
                     y: 4 + (plot.height - 23) * index / 2 - height / 2
                     AxisLabel {
                         width: plot.leftGutter - 4
-                        text: index === 0 ? chart.tick(chart.limits.profit) + " " + chart.unit
-                                          : chart.tick(chart.limits.profit * (2 - index) / 2)
+                        text: index === 0 ? chart.tick(chart.limits.primary) + " " + chart.unit
+                                          : chart.tick(chart.limits.primary * (2 - index) / 2)
                         horizontalAlignment: Text.AlignRight
                     }
                     AxisLabel {
-                        visible: chart.hasWeight
+                        visible: chart.hasSecondary
                         anchors.right: parent.right
                         width: Math.max(0, plot.rightGutter - 4)
-                        text: index === 0 ? chart.tick(chart.limits.weight) + " " + chart.weightUnit
-                                          : chart.tick(chart.limits.weight * (2 - index) / 2)
+                        text: index === 0 ? chart.tick(chart.limits.secondary) + " " + chart.secondaryUnit
+                                          : chart.tick(chart.limits.secondary * (2 - index) / 2)
                         horizontalAlignment: Text.AlignLeft
                     }
                 }
@@ -196,7 +198,7 @@ Rectangle {
                                     Rectangle {
                                         required property var modelData
                                         readonly property real amount: chart.value(monthButton.modelData, modelData)
-                                        readonly property real maximum: modelData.measure === "weight" ? chart.limits.weight : chart.limits.profit
+                                        readonly property real maximum: modelData.secondary ? chart.limits.secondary : chart.limits.primary
                                         width: Math.min(37, Math.max(2, (monthButton.width * 0.62 - (chart.series.length - 1) * 2) / chart.series.length))
                                         height: Math.max(0, (monthButton.height - 23) * amount / maximum)
                                         anchors.bottom: parent.bottom
@@ -249,7 +251,7 @@ Rectangle {
                         text: {
                             let month = chart.months[chart.selectedMonth]
                             return (month && !chart.incomplete(month) && !month.future)
-                                ? chart.formatted(chart.value(month, modelData), modelData.measure) : "—"
+                                ? chart.formatted(chart.value(month, modelData), modelData.secondary) : "—"
                         }
                         color: chart.tones.ink
                         font.pixelSize: 11

@@ -22,6 +22,7 @@ Item {
     readonly property color newSilver: dark ? "#bfd4eb" : "#a3b9d1"
     readonly property color electronics: dark ? "#8fcbba" : "#4b8a7b"
     readonly property color totalWeight: dark ? "#c4abf5" : "#795caa"
+    readonly property color dailyAverage: dark ? "#81cfc2" : "#3e897c"
     readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 360) / 2)) : 0
 
     component YearStep: Rectangle {
@@ -81,7 +82,7 @@ Item {
                 Layout.preferredHeight: 35
                 from: view.report.firstYear || view.todayYear
                 to: view.todayYear
-                value: view.selectedYear
+                value: Math.max(from, Math.min(to, view.selectedYear))
                 textFromValue: value => String(value)
                 Accessible.name: qsTr("Година")
                 down.indicator: YearStep {
@@ -141,11 +142,15 @@ Item {
                     extraPlotHeight: view.extraPlotHeight
                     heading: qsTr("Обща месечна печалба")
                     unit: "€"
+                    secondaryUnit: qsTr("€/ден")
                     localeName: view.localeName
                     months: view.months
                     selectedMonth: view.selectedMonth
                     tones: view.tones
-                    series: [{key: "total", color: view.tones.accent, label: view.months[view.selectedMonth]?.name || ""}]
+                    series: [
+                        {key: "total", color: view.tones.accent, label: qsTr("Общо")},
+                        {key: "dailyAverage", secondary: true, color: view.dailyAverage, label: qsTr("Средно на ден")}
+                    ]
                     onMonthChosen: index => view.selectedMonth = index
                 }
                 GridLayout {
@@ -161,7 +166,7 @@ Item {
                         heading: qsTr("Злато")
                         extraPlotHeight: view.extraPlotHeight
                         unit: "€"
-                        weightUnit: view.grams
+                        secondaryUnit: view.grams
                         localeName: view.localeName
                         months: view.months
                         selectedMonth: view.selectedMonth
@@ -169,7 +174,7 @@ Item {
                         series: [
                             {key: "gold", color: view.oldGold, label: qsTr("Старо")},
                             {key: "newGold", color: view.newGold, label: qsTr("Ново")},
-                            {key: "totalGold", measure: "weight", color: view.totalWeight, label: qsTr("Грамаж")}
+                            {key: "totalGold", measure: "weight", secondary: true, color: view.totalWeight, label: qsTr("Грамаж")}
                         ]
                         onMonthChosen: index => view.selectedMonth = index
                     }
@@ -179,7 +184,7 @@ Item {
                         heading: qsTr("Сребро")
                         extraPlotHeight: view.extraPlotHeight
                         unit: "€"
-                        weightUnit: view.grams
+                        secondaryUnit: view.grams
                         localeName: view.localeName
                         months: view.months
                         selectedMonth: view.selectedMonth
@@ -187,7 +192,7 @@ Item {
                         series: [
                             {key: "silver", color: view.oldSilver, label: qsTr("Старо")},
                             {key: "newSilver", color: view.newSilver, label: qsTr("Ново")},
-                            {key: "totalSilver", measure: "weight", color: view.totalWeight, label: qsTr("Грамаж")}
+                            {key: "totalSilver", measure: "weight", secondary: true, color: view.totalWeight, label: qsTr("Грамаж")}
                         ]
                         onMonthChosen: index => view.selectedMonth = index
                     }

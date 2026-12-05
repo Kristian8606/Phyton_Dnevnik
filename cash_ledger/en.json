@@ -1,5 +1,6 @@
 {
   "/г": "/g",
+  "€/ден": "€/day",
   "Август": "August",
   "Администратор": "Administrator",
   "Администратор · ": "Administrator · ",
@@ -132,6 +133,7 @@
   "Март": "March",
   "Месец": "Month",
   "Обща месечна печалба": "Total monthly profit",
+  "Общо": "Total",
   "Н-р Д.": "Pl. no.",
   "Н. Зл.": "New Au",
   "Н. Ср.": "New Ag",
@@ -236,6 +238,7 @@
   "Ср./гр.": "Silver (g)",
   "Сребро": "Silver",
   "Сребро, грамове": "Silver, grams",
+  "Средно на ден": "Daily average",
   "Старо": "Old",
   "Статистика": "Statistics",
   "Сума на залога": "Pledge amount",
