@@ -149,6 +149,7 @@ class RevisionTests(unittest.TestCase):
             old_archive = directory / "old.sqlite3"
             ledger.backup(old_archive)
             with closing(sqlite3.connect(old_archive)) as db, db:
+                db.execute("DROP TABLE daily_workers")
                 db.execute("DROP TABLE revision_starts")
                 db.execute("DROP TABLE revision_monthly_profit")
                 db.execute("DROP TABLE revision_monthly_sales")
@@ -162,3 +163,29 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(ledger.day(end).rows, [])
             self.assertEqual(ledger.day(end).carried_cash, 5000)
             self.assertEqual(len(ledger.revision_history()), 1)
+
+    def test_worker_history_survives_revision_backup_and_restoring_an_old_archive(self):
+        day = date(2026, 11, 25)
+        next_day = day + timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            path = directory / "ledger.sqlite3"
+            ledger = Ledger(path)
+            ledger.save(day, {"income": "50"}, worker="Ани")
+            ledger.record_worker(day, "АНИ")
+            old_archive = directory / "old.sqlite3"
+            ledger.backup(old_archive)
+            with closing(sqlite3.connect(old_archive)) as db, db:
+                db.execute("DROP TABLE daily_workers")
+                db.execute("PRAGMA user_version = 5")
+
+            archive = ledger.close_revision(ledger.revision_snapshot(next_day), worker="Ива")
+            self.assertEqual(Ledger(archive).workers_between(day, next_day),
+                             {day.isoformat(): ["Ани"], next_day.isoformat(): ["Ива"]})
+            ledger.record_worker(next_day, "Борис")
+            ledger.restore(old_archive)
+            expected = {day.isoformat(): ["Ани"], next_day.isoformat(): ["Борис", "Ива"]}
+            self.assertEqual(Ledger(path).workers_between(day, next_day), expected)
+            ledger.restore(archive)
+            self.assertEqual(ledger.workers_between(day, next_day), expected)
+            self.assertEqual(ledger.day(next_day).carried_cash, 5000)

@@ -134,13 +134,14 @@ class DesktopTests(unittest.TestCase):
             path = Path(temporary) / "ledger.sqlite3"
             ledger = Ledger(path)
             ledger.save(first_day, {"income": "1225", "cost": "25"})
-            engine, controller = make_window(path)
+            engine, controller = make_window(path, session_enabled=True, active_username="Ива")
             window = engine.rootObjects()[0]
             try:
                 app.processEvents()
                 income = visual_item(window.contentItem(), "entry_income")
                 income.setProperty("text", "10")
                 self.assertEqual(controller.dateIso, first_day.isoformat())
+                self.assertEqual(controller.dayWorkers, ["Ива"])
                 self.assertEqual(controller.rows.rowCount(), 1)
                 operation_id = ledger.day(first_day).operation_ids[0]["cash_movements"]
                 self.assertTrue(controller.openEdit("cash_movements", str(operation_id))["ok"])
@@ -151,6 +152,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(controller.dateIso, current_day.isoformat())
                 self.assertTrue(controller.isToday)
                 self.assertEqual(controller.rows.rowCount(), 0)
+                self.assertEqual(controller.dayWorkers, [])
                 self.assertEqual(controller.summary["carried"], "1\u00a0200,00 €")
                 self.assertEqual(controller.summary["cash"], controller.summary["carried"])
                 self.assertEqual(income.property("text"), "10")
@@ -161,6 +163,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(controller.dateIso, current_day.isoformat())
                 self.assertEqual(controller.rows.rowCount(), 0)
                 self.assertEqual(controller.summary["carried"], "1\u00a0225,00 €")
+                self.assertEqual(controller.dayWorkers, ["Ива"])
             finally:
                 window.close()
 
@@ -775,7 +778,7 @@ class DesktopTests(unittest.TestCase):
             finally:
                 window.close()
 
-    def test_editing_an_expense_note_updates_only_the_text_on_the_original_day(self):
+    def test_expense_note_is_edited_through_the_amount_on_the_original_day(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         today = date.today()
         previous = today - timedelta(days=1)
@@ -800,26 +803,16 @@ class DesktopTests(unittest.TestCase):
 
                 expense = visual_item(root, "saved_0_cost")
                 click(expense.childItems()[-1].childItems()[-1])
-                click(visual_item(root, "editOperationNote"))
-                editor = visual_item(root, "operationNoteEditor")
-                self.assertTrue(editor.hasActiveFocus())
-                self.assertEqual(editor.property("text"), "Офис материали")
-                editor.setProperty("text", "Пробна промяна")
-                click(visual_item(root, "cancelOperationNote"))
+                self.assertIsNone(visual_item(root, "editOperationNote"))
                 self.assertEqual(visual_item(root, "expandedOperationNote").property("text"), "Офис материали")
-                self.assertEqual(store.day(previous).rows[0]["cost"].note, "Офис материали")
-
-                click(visual_item(root, "editOperationNote"))
-                editor.setProperty("text", "Промяна без запис")
-                click(visual_item(root, "entry_interest"))
-                self.assertIsNone(visual_item(root, "operationNoteEditor"))
-                self.assertEqual(store.day(previous).rows[0]["cost"].note, "Офис материали")
-
-                click(expense.childItems()[-1].childItems()[-1])
-                click(visual_item(root, "editOperationNote"))
-                editor = visual_item(root, "operationNoteEditor")
-                editor.setProperty("text", "Офис материали и ремонт")
-                click(visual_item(root, "saveOperationNote"))
+                click(expense.childItems()[-1].childItems()[0])
+                editor = visual_item(root, "edit_cost")
+                self.assertIsNotNone(editor)
+                self.assertEqual(editor.property("text"), "25,00 Офис материали")
+                editor.setProperty("text", "25,00 Офис материали и ремонт")
+                editor.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Return)
+                QTest.qWait(30)
 
                 row = store.day(previous).rows[0]
                 self.assertEqual((row["cost"].value, row["cost"].note), (2500, "Офис материали и ремонт"))
@@ -829,6 +822,46 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(archived.rows[0]["cost"], row["cost"])
                 self.assertEqual(controller.dateIso, previous.isoformat())
                 self.assertEqual(visual_item(root, "weightWarning").property("text"), "Корекцията е записана.")
+            finally:
+                window.close()
+
+    def test_calendar_shows_who_worked_on_a_day_after_a_revision(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        previous = today - timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "ledger.sqlite3"
+            store = Ledger(path)
+            store.save(previous, {"income": "150"}, worker="Ани")
+            store.record_worker(previous, "Борис")
+            store.close_revision(store.revision_snapshot(today))
+            engine, controller = make_window(path, session_enabled=True, active_username="Ива")
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                app.processEvents()
+                self.assertEqual(visual_item(root, "dayWorkersLabel").property("text"), "Ива")
+                self.assertFalse(store.day(previous).rows)
+
+                def click(name):
+                    item = visual_item(root, name)
+                    self.assertIsNotNone(item)
+                    point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                     point.toPoint())
+                    QTest.qWait(30)
+
+                click("datePickerButton")
+                if previous.month != today.month:
+                    click("calendarPreviousMonth")
+                dot = visual_item(root, "calendarActivityDot_" + previous.isoformat())
+                self.assertTrue(dot.isVisible())
+                click("calendar_day_" + previous.isoformat())
+                people = visual_item(root, "calendarWorkHistoryNames")
+                self.assertTrue(people.isVisible())
+                self.assertEqual(people.property("text"), "Ани, Борис")
+                self.assertEqual(controller.dateIso, today.isoformat())
+                self.assertEqual(controller.summary["cash"], "150,00 €")
             finally:
                 window.close()
 

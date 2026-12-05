@@ -8,6 +8,7 @@ Popup {
     required property string selectedIso
     required property string todayIso
     property string earliestIso: "0001-01-01"
+    property bool showWorkHistory: false
     required property string localeName
     required property var tones
     signal dateChosen(string iso)
@@ -22,6 +23,8 @@ Popup {
     property int shownYear: latestYear
     property int shownMonth: latestMonth
     property var markedDays: []
+    property var monthWorkers: ({})
+    property string inspectedIso: ""
 
     width: 326
     padding: 12
@@ -42,11 +45,13 @@ Popup {
         const target = Math.max(12, Math.min(limit, year * 12 + month))
         shownYear = Math.floor(target / 12)
         shownMonth = target % 12
+        inspectedIso = ""
         refreshActivity()
     }
 
     function refreshActivity() {
         markedDays = controller ? controller.calendarDaysWithOperations(shownYear, shownMonth + 1) : []
+        monthWorkers = controller && showWorkHistory ? controller.calendarWorkers(shownYear, shownMonth + 1) : ({})
     }
 
     Connections {
@@ -215,23 +220,34 @@ Popup {
                 readonly property string iso: String(model.year).padStart(4, "0") + "-" +
                                                   String(model.month + 1).padStart(2, "0") + "-" +
                                                   String(model.day).padStart(2, "0")
-                readonly property bool picked: iso === picker.selectedIso
+                readonly property bool picked: iso === (picker.inspectedIso || picker.selectedIso)
                 readonly property bool today: iso === picker.todayIso
                 readonly property bool hasOperations: picker.markedDays.includes(iso)
+                readonly property var workers: picker.monthWorkers[iso] || []
+                readonly property bool hasActivity: hasOperations || workers.length > 0
                 objectName: "calendar_day_" + iso
                 text: String(model.day)
                 Accessible.name: calendar.locale.toString(model.date, "d MMMM yyyy")
                 Accessible.selected: picked
-                Accessible.description: hasOperations ? qsTr("Има записани операции") : ""
-                enabled: iso >= picker.earliestIso && iso <= picker.todayIso
+                Accessible.description: workers.length ? workers.join(", ")
+                                                        : (hasOperations ? qsTr("Има записани операции") : "")
+                enabled: iso <= picker.todayIso && (picker.showWorkHistory || iso >= picker.earliestIso)
                 hoverEnabled: true
                 padding: 0
-                onClicked: picker.dateChosen(iso)
+                onClicked: {
+                    if (iso < picker.earliestIso)
+                        picker.inspectedIso = iso
+                    else
+                        picker.dateChosen(iso)
+                }
+                ToolTip.visible: hovered && workers.length > 0 && picker.inspectedIso !== iso
+                ToolTip.delay: 400
+                ToolTip.text: workers.join(", ")
                 contentItem: Label {
                     text: day.text
                     color: day.picked ? picker.tones.onAccent :
                            (day.enabled && day.model.month === calendar.month ? picker.tones.text : picker.tones.muted)
-                    bottomPadding: day.hasOperations ? 4 : 0
+                    bottomPadding: day.hasActivity ? 4 : 0
                     opacity: day.enabled ? 1 : 0.48
                     font.pixelSize: 13
                     font.weight: day.picked || day.today ? Font.DemiBold : Font.Normal
@@ -249,7 +265,7 @@ Popup {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 3
-                    visible: day.hasOperations
+                    visible: day.hasActivity
                     width: 5
                     height: 5
                     radius: 2.5
@@ -262,6 +278,24 @@ Popup {
             Layout.fillWidth: true
             implicitHeight: 1
             color: picker.tones.line
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: picker.inspectedIso !== ""
+            spacing: 3
+            Label {
+                text: qsTr("Работили на %1").arg(picker.inspectedIso.split("-").reverse().join("."))
+                color: picker.tones.muted
+            }
+            Label {
+                objectName: "calendarWorkHistoryNames"
+                Layout.fillWidth: true
+                readonly property var workers: picker.monthWorkers[picker.inspectedIso] || []
+                text: workers.length ? workers.join(", ") : qsTr("Няма записани профили")
+                color: picker.tones.text
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+            }
         }
         CalendarAction {
             objectName: "calendarTodayButton"

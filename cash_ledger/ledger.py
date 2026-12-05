@@ -15,6 +15,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from typing import Mapping
 
+from .accounts import username_key
 from .i18n import localized
 
 SALE = "--||--"
@@ -32,13 +33,6 @@ BLOCKS = {
     "cash_movements": (CASH_FIELDS, ("income", "cost", "income_note", "cost_note")),
     "pledges": (PLEDGE_FIELDS, ("pledge_no", "amount")),
     "purchases": (PURCHASE_FIELDS, ("gold", "silver", "gold_note", "silver_note")),
-}
-NOTE_COLUMNS = {
-    **dict.fromkeys(WEIGHTS, "weight_note"),
-    "income": "income_note",
-    "cost": "cost_note",
-    "buyGold": "gold_note",
-    "buySilver": "silver_note",
 }
 MONETARY = ("interest", "principal", "income", "cost", "pledgeAmount", *PURCHASE_FIELDS)
 WEIGHT_ERROR = "Един етикет допуска само един грамаж. Остави едно попълнено поле."
@@ -159,7 +153,15 @@ CREATE TABLE IF NOT EXISTS revision_starts (
     day TEXT NOT NULL
 )
 """
-DATABASE_VERSION = 5
+DAILY_WORKERS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS daily_workers (
+    day TEXT NOT NULL,
+    username_key TEXT NOT NULL,
+    username TEXT NOT NULL,
+    PRIMARY KEY (day, username_key)
+)
+"""
+DATABASE_VERSION = 6
 DATABASE_TABLES = {
     1: ("settings", *BLOCKS),
     2: ("settings", *BLOCKS, "revisions"),
@@ -167,6 +169,7 @@ DATABASE_TABLES = {
     4: ("settings", *BLOCKS, "revisions", "revision_monthly_sales", "revision_monthly_profit"),
     5: ("settings", *BLOCKS, "revisions", "revision_monthly_sales", "revision_monthly_profit", "revision_starts"),
 }
+DATABASE_TABLES[6] = (*DATABASE_TABLES[5], "daily_workers")
 ACTIVE_SALE_SQL = "marker = :sale AND (interest > 0 OR principal > 0)"
 MONTHLY_SALES_SQL = f"""
 SELECT substr(day, 1, 7) AS month,
@@ -481,6 +484,11 @@ def _operation_totals(rows):
     }
 
 
+def _record_worker(db: sqlite3.Connection, day: date, worker: str) -> None:
+    if key := username_key(worker):
+        db.execute("INSERT OR IGNORE INTO daily_workers VALUES (?, ?, ?)", (day.isoformat(), key, worker.strip()))
+
+
 class Ledger:
     def __init__(self, path: Path, *, archive_directory: Path | None = None):
         self.path = path
@@ -493,7 +501,7 @@ class Ledger:
                 db.execute("PRAGMA journal_mode = WAL")
                 db.executescript(
                     "BEGIN IMMEDIATE;\n" + SCHEMA + REVISION_SCHEMA + ";\n" + REVISION_SALES_SCHEMA + ";\n" +
-                    REVISION_PROFIT_SCHEMA + ";\n" + REVISION_START_SCHEMA +
+                    REVISION_PROFIT_SCHEMA + ";\n" + REVISION_START_SCHEMA + ";\n" + DAILY_WORKERS_SCHEMA +
                     f";\nPRAGMA user_version = {DATABASE_VERSION};\nCOMMIT;"
                 )
             elif version not in DATABASE_TABLES:
@@ -504,6 +512,7 @@ class Ledger:
                 db.execute(REVISION_SALES_SCHEMA)
                 db.execute(REVISION_PROFIT_SCHEMA)
                 db.execute(REVISION_START_SCHEMA)
+                db.execute(DAILY_WORKERS_SCHEMA)
                 db.execute(f"PRAGMA user_version = {DATABASE_VERSION}")
                 _convert_opening_cash(db)
 
@@ -517,7 +526,20 @@ class Ledger:
         finally:
             db.close()
 
-    def save(self, day: date, fields: Mapping[str, str]) -> SaveResult:
+    def record_worker(self, day: date, worker: str) -> None:
+        with self._connection() as db:
+            _record_worker(db, day, worker)
+
+    def workers_between(self, first: date, last: date) -> dict[str, list[str]]:
+        workers = defaultdict(list)
+        with self._connection() as db:
+            for row in db.execute("""
+                SELECT day, username FROM daily_workers WHERE day BETWEEN ? AND ? ORDER BY day, username_key
+            """, (first.isoformat(), last.isoformat())):
+                workers[row["day"]].append(row["username"])
+        return dict(workers)
+
+    def save(self, day: date, fields: Mapping[str, str], *, worker: str = "") -> SaveResult:
         fields = _checked_fields(fields)
         iso = day.isoformat()
         records = {block: record for block in BLOCKS if (record := _draft_record(block, iso, fields))}
@@ -535,6 +557,7 @@ class Ledger:
                 columns = ", ".join(BLOCKS[block][1])
                 placeholders = ", ".join("?" for _ in record)
                 db.execute(f"INSERT INTO {block} (day, {columns}) VALUES ({placeholders})", record)
+            _record_worker(db, day, worker)
 
         cleared = tuple(key for block in records for key in BLOCKS[block][0])
         next_pledge = None
@@ -556,7 +579,8 @@ class Ledger:
             return self._operation(db, day, block, operation_id)
 
     def edit(self, day: date, block: str, operation_id: int,
-             fields: Mapping[str, str], original: Mapping[str, Cell]) -> None:
+             fields: Mapping[str, str], original: Mapping[str, Cell], *,
+             worker: str = "", worked_on: date | None = None) -> None:
         if block not in BLOCKS:
             raise ValidationError(localized("Избери операция от таблицата."))
         values = _checked_fields({key: fields.get(key, "") for key in BLOCKS[block][0]})
@@ -573,19 +597,7 @@ class Ledger:
             columns = ", ".join(f"{name} = ?" for name in BLOCKS[block][1])
             db.execute(f"UPDATE {block} SET {columns} WHERE id = ? AND day = ?",
                        (*record[1:], operation_id, record[0]))
-
-    def edit_note(self, day: date, block: str, operation_id: int, field: str,
-                  original_note: str, note: str) -> None:
-        if block not in BLOCKS or field not in BLOCKS[block][0] or field not in NOTE_COLUMNS:
-            raise ValidationError(localized("Избери операция от таблицата."))
-        with self._connection() as db:
-            db.execute("BEGIN IMMEDIATE")
-            _require_current_period(db, day.isoformat())
-            cell = self._operation(db, day, block, operation_id).get(field)
-            if cell is None or cell.note != original_note:
-                raise ValidationError(localized("Операцията е променена. Отвори я отново, за да видиш актуалните данни."))
-            db.execute(f"UPDATE {block} SET {NOTE_COLUMNS[field]} = ? WHERE id = ? AND day = ?",
-                       (note.strip(), operation_id, day.isoformat()))
+            _record_worker(db, worked_on or day, worker)
 
     def archive_directory(self) -> Path:
         if self._preferred_archive is not None:
@@ -649,11 +661,13 @@ class Ledger:
                 destination.execute("BEGIN IMMEDIATE")
                 safety = self._safety_backup("restore", datetime.now())
                 for table in reversed(DATABASE_TABLES[DATABASE_VERSION]):
-                    destination.execute(f"DELETE FROM {table}")
+                    if table != "daily_workers":
+                        destination.execute(f"DELETE FROM {table}")
                 for table in available_tables:
                     records = source.execute(f"SELECT * FROM {table}")
                     placeholders = ", ".join("?" for _ in records.description)
-                    destination.executemany(f"INSERT INTO {table} VALUES ({placeholders})", records)
+                    insert = "INSERT OR IGNORE" if table == "daily_workers" else "INSERT"
+                    destination.executemany(f"{insert} INTO {table} VALUES ({placeholders})", records)
                 _convert_opening_cash(destination)
         return safety
 
@@ -864,7 +878,7 @@ class Ledger:
         for block in BLOCKS:
             db.execute(f"DELETE FROM {block} WHERE day <= ?", (day,))
 
-    def close_revision(self, preview: RevisionSnapshot) -> Path:
+    def close_revision(self, preview: RevisionSnapshot, *, worker: str = "") -> Path:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             current = self._revision_snapshot(db, preview.day)
@@ -879,10 +893,12 @@ class Ledger:
                 snapshot = Path(staging) / "snapshot.sqlite3"
                 self.backup(snapshot)
                 with closing(sqlite3.connect(snapshot)) as copied, copied:
+                    _record_worker(copied, current.day, worker)
                     self._record_closed_period(copied, current, closed_at)
                     if copied.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                         raise sqlite3.DatabaseError(localized("Копието на дневника не премина проверката."))
 
+                _record_worker(db, current.day, worker)
                 self._record_closed_period(db, current, closed_at)
                 previous = Path(staging) / "previous.sqlite3"
                 if archive.is_file():

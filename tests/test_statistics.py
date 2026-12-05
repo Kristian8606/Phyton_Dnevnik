@@ -146,6 +146,7 @@ class StatisticsTests(unittest.TestCase):
             original.save(day, {"income": "200"})
             original.close_revision(original.revision_snapshot(day))
             with closing(sqlite3.connect(original_path)) as db, db:
+                db.execute("DROP TABLE daily_workers")
                 db.execute("DROP TABLE revision_starts")
                 db.execute("DROP TABLE revision_monthly_profit")
                 db.execute("DROP TABLE revision_monthly_sales")
@@ -172,6 +173,7 @@ class StatisticsTests(unittest.TestCase):
             legacy.save(day, {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"})
             legacy.close_revision(legacy.revision_snapshot(day))
             with closing(sqlite3.connect(legacy.path)) as db, db:
+                db.execute("DROP TABLE daily_workers")
                 db.execute("DROP TABLE revision_starts")
                 db.execute("DROP TABLE revision_monthly_profit")
                 db.execute("PRAGMA user_version = 3")

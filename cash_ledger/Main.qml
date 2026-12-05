@@ -575,6 +575,7 @@ ApplicationWindow {
                                 selectedIso: win.controller.dateIso
                                 todayIso: win.controller.todayIso
                                 earliestIso: win.controller.periodStartIso
+                                showWorkHistory: true
                                 tones: win.calendarTones
                                 localeName: win.localeName
                                 onDateChosen: iso => {
@@ -596,6 +597,28 @@ ApplicationWindow {
                             Accessible.name: qsTr("Следващ ден")
                             onClicked: win.showStatus(win.controller.shiftDay(1))
                         }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    visible: win.controller.dayWorkers.length > 0
+                    LedgerText { text: qsTr("Работили"); color: win.balanceMuted; font.pixelSize: 11 }
+                    LedgerText {
+                        id: workersLabel
+                        objectName: "dayWorkersLabel"
+                        Layout.fillWidth: true
+                        text: win.controller.dayWorkers.join(", ")
+                        color: win.balanceInk
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        font.weight: Font.DemiBold
+                        HoverHandler { id: workersHover }
+                        ToolTip.visible: workersHover.hovered && truncated
+                        ToolTip.delay: 400
+                        ToolTip.text: workersLabel.text
                     }
                 }
 
@@ -898,31 +921,8 @@ ApplicationWindow {
                                     active: operation.noteColumn >= 0
                                     visible: active
                                     sourceComponent: Rectangle {
-                                        id: noteCard
-                                        readonly property int columnIndex: operation.noteColumn
-                                        readonly property var column: win.controller.columns[columnIndex]
-                                        readonly property var cell: operation.cells[columnIndex]
-                                        readonly property string originalNote: cell?.note || ""
-                                        property bool editing: false
-                                        property string errorText: ""
                                         implicitHeight: noteLayout.implicitHeight + 16
                                         color: win.positiveBg
-
-                                        onColumnIndexChanged: {
-                                            editing = false
-                                            errorText = ""
-                                        }
-
-                                        function saveNote() {
-                                            const journal = win
-                                            const result = journal.controller.saveOperationNote(
-                                                column.block, cell.operationId, column.key, originalNote, noteEditor.text)
-                                            if (result.ok)
-                                                journal.showResult(result)
-                                            else
-                                                errorText = result.message
-                                        }
-
                                         Rectangle {
                                             anchors.bottom: parent.bottom
                                             width: parent.width
@@ -941,43 +941,9 @@ ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 LedgerText {
                                                     Layout.fillWidth: true
-                                                    text: qsTranslate("Dnevnik", noteCard.column?.label || "")
+                                                    text: qsTranslate("Dnevnik", win.controller.columns[operation.noteColumn]?.label || "")
                                                     color: win.accent
                                                     font.weight: Font.DemiBold
-                                                }
-                                                LedgerButton {
-                                                    objectName: "editOperationNote"
-                                                    visible: !noteCard.editing
-                                                    Layout.preferredHeight: 25
-                                                    padding: 3
-                                                    text: qsTr("Редактирай")
-                                                    onClicked: {
-                                                        noteEditor.text = noteCard.originalNote
-                                                        noteCard.editing = true
-                                                        noteEditor.forceActiveFocus()
-                                                        noteEditor.cursorPosition = noteEditor.length
-                                                    }
-                                                }
-                                                LedgerButton {
-                                                    objectName: "cancelOperationNote"
-                                                    visible: noteCard.editing
-                                                    Layout.preferredHeight: 25
-                                                    padding: 3
-                                                    text: qsTr("Отказ")
-                                                    onClicked: {
-                                                        noteCard.editing = false
-                                                        noteCard.errorText = ""
-                                                    }
-                                                }
-                                                LedgerButton {
-                                                    objectName: "saveOperationNote"
-                                                    visible: noteCard.editing
-                                                    enabled: noteEditor.text.trim() !== noteCard.originalNote
-                                                    Layout.preferredHeight: 25
-                                                    padding: 3
-                                                    primary: true
-                                                    text: qsTr("Запиши")
-                                                    onClicked: noteCard.saveNote()
                                                 }
                                                 LedgerButton {
                                                     objectName: "collapseOperationNote"
@@ -995,10 +961,9 @@ ApplicationWindow {
                                             }
                                             TextEdit {
                                                 objectName: "expandedOperationNote"
-                                                visible: !noteCard.editing
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: Math.ceil(contentHeight)
-                                                text: noteCard.originalNote
+                                                text: operation.cells[operation.noteColumn]?.note || ""
                                                 textFormat: TextEdit.PlainText
                                                 wrapMode: TextEdit.Wrap
                                                 readOnly: true
@@ -1007,34 +972,6 @@ ApplicationWindow {
                                                 color: win.ink
                                                 selectionColor: win.actionFill
                                                 selectedTextColor: win.accentText
-                                            }
-                                            TextArea {
-                                                id: noteEditor
-                                                objectName: "operationNoteEditor"
-                                                visible: noteCard.editing
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: Math.max(48, Math.ceil(contentHeight) + topPadding + bottomPadding)
-                                                padding: 7
-                                                textFormat: TextEdit.PlainText
-                                                wrapMode: TextEdit.Wrap
-                                                selectByMouse: true
-                                                font: valueFont.font
-                                                color: win.ink
-                                                selectionColor: win.actionFill
-                                                selectedTextColor: win.accentText
-                                                Accessible.name: qsTr("Коментар")
-                                                background: Rectangle {
-                                                    radius: 8
-                                                    color: win.paper
-                                                    border.color: noteEditor.activeFocus ? win.accent : win.line
-                                                }
-                                            }
-                                            LedgerText {
-                                                visible: text !== ""
-                                                Layout.fillWidth: true
-                                                text: noteCard.errorText
-                                                color: win.warningColor
-                                                wrapMode: Text.Wrap
                                             }
                                         }
                                     }

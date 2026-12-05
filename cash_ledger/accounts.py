@@ -23,12 +23,12 @@ class AccountError(ValueError):
     pass
 
 
-def _username_key(username: str) -> str:
+def username_key(username: str) -> str:
     return normalize("NFKC", username.strip()).casefold()
 
 
 def _account_credentials(username: str, password: str) -> tuple[str, bytes, bytes]:
-    key = _username_key(username)
+    key = username_key(username)
     if not key or len(key) > MAX_USERNAME_LENGTH:
         raise AccountError(localized("Въведи име за вход до 64 знака."))
     if not password.strip() or len(password) > MAX_PASSWORD_LENGTH:
@@ -132,7 +132,7 @@ class LocalAccounts:
             credentials = db.execute("""
                 SELECT salt, password_hash FROM accounts JOIN administrator USING (username_key)
                 WHERE username_key = ?
-            """, (_username_key(username),)).fetchone()
+            """, (username_key(username),)).fetchone()
             if not _matches(credentials, password):
                 raise AccountError(localized("Въведи правилната парола на администратора."))
             if db.execute("SELECT 1 FROM administrator_recovery").fetchone():
@@ -182,7 +182,7 @@ class LocalAccounts:
     def is_administrator(self, username: str) -> bool:
         with closing(sqlite3.connect(self._path)) as db:
             return db.execute(
-                "SELECT 1 FROM administrator WHERE username_key = ?", (_username_key(username),)
+                "SELECT 1 FROM administrator WHERE username_key = ?", (username_key(username),)
             ).fetchone() is not None
 
     def authenticate(self, username: str, password: str, *, administrator_only: bool = False) -> bool:
@@ -191,5 +191,5 @@ class LocalAccounts:
                 SELECT salt, password_hash FROM accounts
                 WHERE username_key = :username AND
                     (NOT :administrator_only OR username_key = (SELECT username_key FROM administrator))
-            """, {"username": _username_key(username), "administrator_only": administrator_only}).fetchone()
+            """, {"username": username_key(username), "administrator_only": administrator_only}).fetchone()
         return _matches(record, password)

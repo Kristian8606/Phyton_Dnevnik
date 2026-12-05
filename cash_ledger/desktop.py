@@ -56,6 +56,12 @@ def money(amount: int, signed: bool = False) -> str:
     return ("+" if signed and amount > 0 else "") + decimal_text(amount) + " €"
 
 
+def _calendar_bounds(year: int, month: int) -> tuple[date, date]:
+    # MonthGrid includes spillover dates in its six rows.
+    first = date(year, month, 1).toordinal()
+    return date.fromordinal(max(1, first - 6)), date.fromordinal(min(date.max.toordinal(), first + 41))
+
+
 def _screen_row(row, operation_ids):
     cells = []
     for column in QML_COLUMNS:
@@ -106,7 +112,7 @@ class LedgerWindow(QObject):
     changed = Signal()
 
     def __init__(self, database: Path, parent=None, *, session_enabled=False,
-                 is_administrator=False, verify_admin=None, archive_directory=None):
+                 is_administrator=False, verify_admin=None, archive_directory=None, active_username=""):
         super().__init__(parent)
         self._ledger = Ledger(database, archive_directory=archive_directory)
         self._session_enabled = session_enabled
@@ -114,6 +120,9 @@ class LedgerWindow(QObject):
         self._verify_admin = verify_admin
         self._last_local_day = date.today()
         self._day = self._last_local_day
+        self._active_username = active_username if session_enabled else ""
+        if self._active_username:
+            self._ledger.record_worker(self._day, self._active_username)
         self._rows = DailyRows(self)
         self._summary = {}
         self._widths = []
@@ -158,6 +167,7 @@ class LedgerWindow(QObject):
                          for key, amount in day.summary.items()}
         self._summary["carried"] = money(day.carried_cash)
         self._summary["outgoing"] = money(-day.summary["outgoing"])
+        self._day_workers = self._ledger.workers_between(self._day, self._day).get(self.dateIso, [])
         self._rows.replace(display)
         self.changed.emit()
 
@@ -276,14 +286,20 @@ class LedgerWindow(QObject):
     @Slot(int, int, result="QStringList")
     def calendarDaysWithOperations(self, year, month):
         try:
-            first = date(year, month, 1).toordinal()
-            # MonthGrid shows six weeks, including spillover into the next month.
-            return self._ledger.operation_days(
-                date.fromordinal(max(1, first - 6)),
-                date.fromordinal(min(date.max.toordinal(), first + 41)),
-            )
+            return self._ledger.operation_days(*_calendar_bounds(year, month))
         except (ValueError, sqlite3.Error):
             return []
+
+    @Property("QStringList", notify=changed)
+    def dayWorkers(self):
+        return self._day_workers
+
+    @Slot(int, int, result="QVariantMap")
+    def calendarWorkers(self, year, month):
+        try:
+            return self._ledger.workers_between(*_calendar_bounds(year, month))
+        except (ValueError, sqlite3.Error):
+            return {}
 
     @Slot(str, result=str)
     def goTo(self, value):
@@ -397,7 +413,7 @@ class LedgerWindow(QObject):
         try:
             if not self._verify_admin(administrator_username, administrator_password):
                 return {"ok": False, "message": localized("Въведи правилните име и парола на администратора.")}
-            self._ledger.close_revision(self._revision_preview)
+            self._ledger.close_revision(self._revision_preview, worker=self._active_username)
         except ValidationError as error:
             self._revision_preview = None
             return {"ok": False, "message": str(error)}
@@ -470,7 +486,7 @@ class LedgerWindow(QObject):
     @Slot("QVariantMap", result="QVariantMap")
     def saveDraft(self, fields):
         try:
-            result = self._ledger.save(date.today(), fields)
+            result = self._ledger.save(date.today(), fields, worker=self._active_username)
         except ValidationError as error:
             return {"ok": False, "message": str(error)}
         except sqlite3.Error as error:
@@ -513,25 +529,13 @@ class LedgerWindow(QObject):
             return {"ok": False, "message": localized("Избери операция от таблицата.")}
         day, block, record_id, original = self._editing
         try:
-            self._ledger.edit(day, block, record_id, fields, original)
+            self._ledger.edit(day, block, record_id, fields, original,
+                              worker=self._active_username, worked_on=date.today())
         except ValidationError as error:
             return {"ok": False, "message": str(error)}
         except sqlite3.Error as error:
             return {"ok": False, "message": localized(STORE_ERROR) + str(error)}
         self._editing = None
-        return self._finish_correction()
-
-    @Slot(str, str, str, str, str, result="QVariantMap")
-    def saveOperationNote(self, block, operation_id, field, original_note, note):
-        try:
-            self._ledger.edit_note(self._day, block, int(operation_id), field, original_note, note)
-        except ValueError as error:
-            return {"ok": False, "message": str(error)}
-        except sqlite3.Error as error:
-            return {"ok": False, "message": localized(STORE_ERROR) + str(error)}
-        return self._finish_correction()
-
-    def _finish_correction(self):
         archive_error = self._archive_saved_operations()
         refresh_error = self._select(self._day)
         return {"ok": True, "warning": bool(archive_error or refresh_error),
@@ -609,7 +613,7 @@ def make_window(database: Path, *, demo: bool = False, preferences: Preferences 
     controller = LedgerWindow(
         database, engine, session_enabled=session_enabled,
         is_administrator=is_administrator, verify_admin=verify_admin,
-        archive_directory=archive_directory,
+        archive_directory=archive_directory, active_username=active_username,
     )
     preferences.languageChanged.connect(engine.retranslate)
     preferences.languageChanged.connect(controller.refreshLanguage)
