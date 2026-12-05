@@ -139,7 +139,7 @@ Item {
                     objectName: "statisticsOverview"
                     overview: true
                     extraPlotHeight: view.extraPlotHeight
-                    heading: qsTr("Месечна печалба от продажби")
+                    heading: qsTr("Обща месечна печалба")
                     unit: "€"
                     localeName: view.localeName
                     months: view.months

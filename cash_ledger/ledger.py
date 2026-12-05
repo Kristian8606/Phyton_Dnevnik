@@ -137,10 +137,20 @@ CREATE TABLE IF NOT EXISTS revision_monthly_sales (
     PRIMARY KEY (revision_id, month, category)
 )
 """
+REVISION_PROFIT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS revision_monthly_profit (
+    revision_id INTEGER NOT NULL REFERENCES revisions(id),
+    month TEXT NOT NULL,
+    profit INTEGER NOT NULL CHECK (profit >= 0),
+    PRIMARY KEY (revision_id, month)
+)
+"""
+DATABASE_VERSION = 4
 DATABASE_TABLES = {
     1: ("settings", *BLOCKS),
     2: ("settings", *BLOCKS, "revisions"),
     3: ("settings", *BLOCKS, "revisions", "revision_monthly_sales"),
+    4: ("settings", *BLOCKS, "revisions", "revision_monthly_sales", "revision_monthly_profit"),
 }
 ACTIVE_SALE_SQL = "marker = :sale AND (interest > 0 OR principal > 0)"
 MONTHLY_SALES_SQL = f"""
@@ -150,6 +160,12 @@ SELECT substr(day, 1, 7) AS month,
 FROM contracts
 WHERE day BETWEEN :first AND :last AND {ACTIVE_SALE_SQL}
 GROUP BY month, category
+"""
+MONTHLY_PROFIT_SQL = """
+SELECT substr(day, 1, 7) AS month, SUM(interest) AS profit
+FROM contracts
+WHERE day BETWEEN :first AND :last
+GROUP BY month
 """
 REVISION_FIELDS = (
     "profit", "sold_gold", "sold_new_gold", "sold_silver", "sold_new_silver",
@@ -209,6 +225,14 @@ class RevisionSnapshot:
 class ClosedRevision:
     closed_at: datetime
     totals: dict[str, int]
+
+
+@dataclass(frozen=True)
+class YearlyStatistics:
+    sales: list[dict[str, tuple[int, int]]]
+    profit: list[int]
+    incomplete_sales_through: str | None
+    incomplete_profit_through: str | None
 
 
 @dataclass(frozen=True)
@@ -419,16 +443,17 @@ class Ledger:
             if version == 0:
                 db.execute("PRAGMA journal_mode = WAL")
                 db.executescript(
-                    "BEGIN IMMEDIATE;\n" + SCHEMA + REVISION_SCHEMA + ";\n" +
-                    REVISION_SALES_SCHEMA + ";\nPRAGMA user_version = 3;\nCOMMIT;"
+                    "BEGIN IMMEDIATE;\n" + SCHEMA + REVISION_SCHEMA + ";\n" + REVISION_SALES_SCHEMA + ";\n" +
+                    REVISION_PROFIT_SCHEMA + f";\nPRAGMA user_version = {DATABASE_VERSION};\nCOMMIT;"
                 )
             elif version not in DATABASE_TABLES:
                 raise sqlite3.DatabaseError(localized("Тази версия на базата данни изисква по-нова програма."))
-            elif version < 3 or db.execute("SELECT opening_cash FROM settings WHERE singleton = 1").fetchone()[0]:
+            elif version < DATABASE_VERSION or db.execute("SELECT opening_cash FROM settings WHERE singleton = 1").fetchone()[0]:
                 db.execute("BEGIN IMMEDIATE")
                 db.execute(REVISION_SCHEMA)
                 db.execute(REVISION_SALES_SCHEMA)
-                db.execute("PRAGMA user_version = 3")
+                db.execute(REVISION_PROFIT_SCHEMA)
+                db.execute(f"PRAGMA user_version = {DATABASE_VERSION}")
                 _convert_opening_cash(db)
 
     @contextmanager
@@ -550,7 +575,7 @@ class Ledger:
             with self._connection() as destination:
                 version = source.execute("PRAGMA user_version").fetchone()[0]
                 available_tables = DATABASE_TABLES.get(version, ())
-                unavailable_tables = set(DATABASE_TABLES[3]) - set(available_tables)
+                unavailable_tables = set(DATABASE_TABLES[DATABASE_VERSION]) - set(available_tables)
                 expected_schema = [entry for entry in _schema_signature(destination) if entry[1] not in unavailable_tables]
                 compatible = bool(available_tables) and _schema_signature(source) == expected_schema
                 if not compatible or source.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -559,7 +584,7 @@ class Ledger:
                     raise ValidationError(localized("В архива липсват настройките на дневника."))
                 destination.execute("BEGIN IMMEDIATE")
                 safety = self._safety_backup("restore", datetime.now())
-                for table in reversed(DATABASE_TABLES[3]):
+                for table in reversed(DATABASE_TABLES[DATABASE_VERSION]):
                     destination.execute(f"DELETE FROM {table}")
                 for table in available_tables:
                     records = source.execute(f"SELECT * FROM {table}")
@@ -625,22 +650,24 @@ class Ledger:
             latest = _latest_revision(db)
             return date.fromisoformat(latest["day"]) if latest else None
 
-    def sales_first_year(self) -> int | None:
+    def statistics_first_year(self) -> int | None:
         with self._connection() as db:
             first = db.execute("""
                 SELECT min(start) FROM (
                     SELECT min(day) AS start FROM contracts
                     UNION ALL SELECT min(day) FROM revisions
                     UNION ALL SELECT min(month) FROM revision_monthly_sales
+                    UNION ALL SELECT min(month) FROM revision_monthly_profit
                 )
             """).fetchone()[0]
         return int(first[:4]) if first else None
 
-    def monthly_sales(self, year: int) -> tuple[list[dict[str, tuple[int, int]]], str | None]:
+    def yearly_statistics(self, year: int) -> YearlyStatistics:
         params = {
             "first": date(year, 1, 1).isoformat(), "last": date(year, 12, 31).isoformat(), "sale": SALE
         }
         months: list[dict[str, tuple[int, int]]] = [{} for _ in range(12)]
+        profit = [0] * 12
         with self._connection() as db:
             db.execute("BEGIN")
             for row in db.execute(f"""
@@ -655,12 +682,26 @@ class Ledger:
             """, params):
                 if row["profit"] or row["weight"]:
                     months[int(row["month"][5:7]) - 1][row["category"]] = (row["profit"], row["weight"])
-            incomplete = db.execute("""
-                SELECT max(substr(r.day, 1, 7))
+            for row in db.execute(f"""
+                SELECT month, SUM(profit) AS profit
+                FROM (
+                    {MONTHLY_PROFIT_SQL}
+                    UNION ALL
+                    SELECT month, profit FROM revision_monthly_profit
+                    WHERE month BETWEEN substr(:first, 1, 7) AND substr(:last, 1, 7)
+                )
+                GROUP BY month
+            """, params):
+                profit[int(row["month"][5:7]) - 1] = row["profit"]
+            incomplete_sales, incomplete_profit = db.execute("""
+                SELECT max(substr(r.day, 1, 7)) FILTER (
+                    WHERE NOT EXISTS (SELECT 1 FROM revision_monthly_sales s WHERE s.revision_id = r.id)
+                ), max(substr(r.day, 1, 7)) FILTER (
+                    WHERE NOT EXISTS (SELECT 1 FROM revision_monthly_profit p WHERE p.revision_id = r.id)
+                )
                 FROM revisions r
-                WHERE NOT EXISTS (SELECT 1 FROM revision_monthly_sales s WHERE s.revision_id = r.id)
-            """).fetchone()[0]
-        return months, incomplete
+            """).fetchone()
+        return YearlyStatistics(months, profit, incomplete_sales, incomplete_profit)
 
     @staticmethod
     def _record_closed_period(db: sqlite3.Connection, current: RevisionSnapshot, closed_at: datetime) -> None:
@@ -672,13 +713,19 @@ class Ledger:
             (day, closed_at.isoformat(timespec="seconds"), current.operation_count,
              *(current.totals[key] for key in REVISION_FIELDS)),
         ).lastrowid
+        params = {"revision": revision_id, "first": date.min.isoformat(), "last": day, "sale": SALE}
         db.execute(f"""
             INSERT INTO revision_monthly_sales (revision_id, month, category, profit, weight)
             SELECT :revision, month, category, profit, weight FROM ({MONTHLY_SALES_SQL})
-        """, {"revision": revision_id, "first": date.min.isoformat(), "last": day, "sale": SALE})
-        # A zero row also records coverage for a period with no sales.
+        """, params)
+        db.execute(f"""
+            INSERT INTO revision_monthly_profit (revision_id, month, profit)
+            SELECT :revision, month, profit FROM ({MONTHLY_PROFIT_SQL})
+        """, params)
+        # A zero row records coverage even when nothing earned interest.
         db.execute("INSERT OR IGNORE INTO revision_monthly_sales VALUES (?, ?, 'other', 0, 0)",
                    (revision_id, day[:7]))
+        db.execute("INSERT OR IGNORE INTO revision_monthly_profit VALUES (?, ?, 0)", (revision_id, day[:7]))
         for block in BLOCKS:
             db.execute(f"DELETE FROM {block} WHERE day <= ?", (day,))
 

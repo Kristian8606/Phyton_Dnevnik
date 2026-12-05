@@ -57,13 +57,17 @@ Rectangle {
     }
 
     function monthValue(month) {
-        if (!month || month.future || month.incomplete)
+        if (!month || month.future || incomplete(month))
             return "—"
         return formatted(series.filter(item => item.measure !== "weight").reduce((sum, item) => sum + value(month, item), 0))
     }
 
+    function incomplete(month) {
+        return overview ? month.incompleteProfit : month.incompleteSales
+    }
+
     function details(month) {
-        if (month.incomplete)
+        if (incomplete(month))
             return qsTr("Непълни данни")
         if (series.length === 1)
             return monthValue(month)
@@ -199,7 +203,7 @@ Rectangle {
                                         visible: amount > 0 && !monthButton.modelData.future
                                         radius: Math.min(width / 2, 4)
                                         color: modelData.color
-                                        opacity: monthButton.modelData.incomplete ? 0.52 : 1
+                                        opacity: chart.incomplete(monthButton.modelData) ? 0.52 : 1
                                     }
                                 }
                             }
@@ -208,7 +212,7 @@ Rectangle {
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 2
                                 text: (graph.width >= 290 ? monthButton.modelData.shortName : (monthButton.index + 1).toString())
-                                      + (monthButton.modelData.incomplete ? "*" : "")
+                                      + (chart.incomplete(monthButton.modelData) ? "*" : "")
                                 color: monthButton.selected ? chart.tones.accent : chart.tones.muted
                                 font.pixelSize: 10
                                 font.weight: monthButton.selected ? Font.DemiBold : Font.Normal
@@ -244,7 +248,7 @@ Rectangle {
                         visible: chart.series.length > 1
                         text: {
                             let month = chart.months[chart.selectedMonth]
-                            return (month && !month.incomplete && !month.future)
+                            return (month && !chart.incomplete(month) && !month.future)
                                 ? chart.formatted(chart.value(month, modelData), modelData.measure) : "—"
                         }
                         color: chart.tones.ink

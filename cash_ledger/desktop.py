@@ -188,16 +188,17 @@ class LedgerWindow(QObject):
         today = date.today()
         year = min(max(year, 1), today.year)
         try:
-            monthly, incomplete = self._ledger.monthly_sales(year)
-            first_year = self._ledger.sales_first_year() or today.year
+            statistics = self._ledger.yearly_statistics(year)
+            first_year = self._ledger.statistics_first_year() or today.year
         except sqlite3.Error as error:
             return {"ok": False, "message": localized(STORE_ERROR) + str(error)}
         locale = QLocale("en_GB" if language() == "en" else "bg_BG")
         categories = (*WEIGHTS, "other")
         months = []
-        for month, values in enumerate(monthly, start=1):
+        for month, values in enumerate(statistics.sales, start=1):
+            month_key = f"{year:04d}-{month:02d}"
             profit = {kind: values.get(kind, (0, 0))[0] for kind in categories}
-            profit["total"] = sum(profit.values())
+            profit["total"] = statistics.profit[month - 1]
             weight = {kind: values.get(kind, (0, 0))[1] for kind in WEIGHTS}
             weight["totalGold"] = weight["gold"] + weight["newGold"]
             weight["totalSilver"] = weight["silver"] + weight["newSilver"]
@@ -206,11 +207,12 @@ class LedgerWindow(QObject):
                 "shortName": locale.standaloneMonthName(month, QLocale.FormatType.ShortFormat),
                 "profit": profit,
                 "weight": weight,
-                "incomplete": incomplete is not None and f"{year:04d}-{month:02d}" <= incomplete,
+                "incompleteSales": month_key <= (statistics.incomplete_sales_through or ""),
+                "incompleteProfit": month_key <= (statistics.incomplete_profit_through or ""),
                 "future": date(year, month, 1) > today,
             })
         return {"ok": True, "firstYear": min(first_year, today.year), "year": year,
-                "months": months, "partial": any(month["incomplete"] for month in months)}
+                "months": months, "partial": any(m["incompleteSales"] or m["incompleteProfit"] for m in months)}
 
     @Property(str, notify=changed)
     def dateIso(self):

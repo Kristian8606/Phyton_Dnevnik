@@ -39,6 +39,7 @@ class DesktopTests(unittest.TestCase):
             ledger.save(today, {"marker": "1", "contract": "13", "interest": "12", "principal": "50", "newGold": "2"})
             ledger.save(today, {"marker": "1", "contract": "14", "interest": "8", "principal": "20", "newSilver": "3,5"})
             ledger.save(today, {"marker": "1", "contract": "12", "interest": "18", "principal": "90"})
+            ledger.save(today, {"contract": "15", "interest": "15", "principal": "50", "income": "200"})
             engine, controller = make_window(path)
             window = engine.rootObjects()[0]
             try:
@@ -55,7 +56,8 @@ class DesktopTests(unittest.TestCase):
                 electronics = visual_item(root, "statisticsElectronics")
                 self.assertTrue(all(chart.isVisible() for chart in (overview, gold, silver, electronics)))
                 month = controller.salesStatistics(today.year)["months"][today.month - 1]
-                self.assertEqual(month["profit"]["total"], 7800)
+                self.assertEqual(month["profit"]["total"], 9300)
+                self.assertEqual(month["profit"]["other"], 1800)
                 self.assertEqual(month["weight"]["totalGold"], 700)
                 self.assertEqual(month["weight"]["totalSilver"], 350)
                 self.assertIsNone(visual_item(root, "statisticsMeasure"))

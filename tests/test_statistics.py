@@ -9,6 +9,32 @@ from cash_ledger.ledger import Ledger
 
 
 class StatisticsTests(unittest.TestCase):
+    def test_correcting_only_interest_removes_it_from_profit_and_keeps_principal_in_cash(self):
+        sold_on = date(2026, 11, 29)
+        corrected_on = date(2026, 12, 3)
+        with TemporaryDirectory() as temporary:
+            ledger = Ledger(Path(temporary) / "dnevnik.sqlite3")
+            marked_sale = {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"}
+            ledger.save(sold_on, marked_sale)
+            ledger.save(sold_on, {"contract": "12", "interest": "25", "principal": "0", "income": "70"})
+            ledger.save(corrected_on, {"contract": "13", "interest": "10", "principal": "50"})
+            self.assertEqual(ledger.day(sold_on).summary["profit"], 6500)
+            self.assertEqual(ledger.day(sold_on).summary["interest"], 2500)
+            self.assertEqual(ledger.day(corrected_on).carried_cash, 23500)
+            self.assertEqual(ledger.yearly_statistics(2026).profit[10:12], [6500, 1000])
+
+            sale_id = ledger.day(sold_on).operation_ids[0]["contracts"]
+            original = ledger.read_operation(sold_on, "contracts", sale_id)
+            ledger.edit(sold_on, "contracts", sale_id, {**marked_sale, "interest": "0"}, original)
+            self.assertEqual(ledger.day(sold_on).summary["profit"], 2500)
+            self.assertEqual(ledger.day(corrected_on).carried_cash, 19500)
+            self.assertEqual(ledger.read_operation(sold_on, "contracts", sale_id)["principal"].value, 10000)
+            stats = ledger.yearly_statistics(2026)
+            self.assertEqual(stats.profit[10:12], [2500, 1000])
+            self.assertEqual(stats.sales[10]["gold"], (0, 500))
+            archive = ledger.close_revision(ledger.revision_snapshot(corrected_on))
+            self.assertEqual(Ledger(archive).yearly_statistics(2026), stats)
+
     def test_monthly_sales_use_interest_and_preserve_totals_across_revisions(self):
         sold_on = date(2026, 11, 29)
         later = date(2026, 12, 3)
@@ -28,33 +54,33 @@ class StatisticsTests(unittest.TestCase):
             ledger.save(later, {"income": "500"})
             ledger.save(later, {"marker": "1", "contract": "220", "interest": "23", "principal": "45"})
 
-            before, incomplete = ledger.monthly_sales(2026)
-            self.assertIsNone(incomplete)
-            self.assertEqual(before[10], {
+            before = ledger.yearly_statistics(2026)
+            self.assertIsNone(before.incomplete_sales_through)
+            self.assertEqual(before.sales[10], {
                 "gold": (4000, 800), "newGold": (6000, 700), "silver": (1000, 2500),
                 "newSilver": (1200, 1600), "other": (1800, 0),
             })
-            self.assertEqual(before[11], {"other": (2300, 0)})
+            self.assertEqual(before.sales[11], {"other": (2300, 0)})
 
             operation_id = ledger.day(sold_on).operation_ids[0]["contracts"]
             original = ledger.read_operation(sold_on, "contracts", operation_id)
             original_cash = ledger.day(later).summary["cash"]
             ledger.edit(sold_on, "contracts", operation_id,
                         {"marker": "1", "contract": "100", "interest": "0", "principal": "0", "gold": "5"}, original)
-            corrected, _ = ledger.monthly_sales(2026)
-            self.assertEqual(corrected[10]["gold"], (0, 300))
-            self.assertEqual(corrected[11], before[11])
+            corrected = ledger.yearly_statistics(2026)
+            self.assertEqual(corrected.sales[10]["gold"], (0, 300))
+            self.assertEqual(corrected.sales[11], before.sales[11])
             self.assertEqual(ledger.day(later).summary["cash"], original_cash - 14000)
 
             archive = ledger.close_revision(ledger.revision_snapshot(later))
             self.assertEqual(ledger.day(sold_on).rows, [])
-            self.assertEqual(ledger.monthly_sales(2026), (corrected, None))
-            self.assertEqual(Ledger(archive).monthly_sales(2026), (corrected, None))
+            self.assertEqual(ledger.yearly_statistics(2026), corrected)
+            self.assertEqual(Ledger(archive).yearly_statistics(2026), corrected)
 
             ledger.save(later, {"marker": "1", "contract": "230", "interest": "10", "principal": "40"})
-            self.assertEqual(ledger.monthly_sales(2026)[0][11]["other"], (3300, 0))
+            self.assertEqual(ledger.yearly_statistics(2026).sales[11]["other"], (3300, 0))
             self.assertEqual(ledger.close_revision(ledger.revision_snapshot(later)), archive)
-            self.assertEqual(Ledger(archive).monthly_sales(2026)[0][11]["other"], (3300, 0))
+            self.assertEqual(Ledger(archive).yearly_statistics(2026).sales[11]["other"], (3300, 0))
 
     def test_legacy_revisions_are_marked_incomplete_and_new_data_survives_restore(self):
         day = date(2026, 10, 30)
@@ -65,19 +91,40 @@ class StatisticsTests(unittest.TestCase):
             original.save(day, {"income": "200"})
             original.close_revision(original.revision_snapshot(day))
             with closing(sqlite3.connect(original_path)) as db, db:
+                db.execute("DROP TABLE revision_monthly_profit")
                 db.execute("DROP TABLE revision_monthly_sales")
                 db.execute("PRAGMA user_version = 2")
             ledger = Ledger(root / "dnevnik.sqlite3", archive_directory=root / "archives")
             ledger.restore(original_path)
-            self.assertEqual(ledger.monthly_sales(2026)[1], "2026-10")
-            self.assertEqual(Ledger(original_path).monthly_sales(2026)[1], "2026-10")
+            self.assertEqual(ledger.yearly_statistics(2026).incomplete_sales_through, "2026-10")
+            self.assertEqual(Ledger(original_path).yearly_statistics(2026).incomplete_profit_through, "2026-10")
             ledger.save(day, {"marker": "1", "contract": "202", "interest": "11", "principal": "50"})
             archive = ledger.close_revision(ledger.revision_snapshot(day))
             ledger.save(day, {"marker": "1", "contract": "205", "interest": "8", "principal": "20"})
             ledger.restore(archive)
-            months, incomplete = ledger.monthly_sales(2026)
-            self.assertEqual(incomplete, "2026-10")
-            self.assertEqual(months[9], {"other": (1100, 0)})
+            statistics = ledger.yearly_statistics(2026)
+            self.assertEqual(statistics.incomplete_sales_through, "2026-10")
+            self.assertEqual(statistics.incomplete_profit_through, "2026-10")
+            self.assertEqual(statistics.sales[9], {"other": (1100, 0)})
+            self.assertEqual(statistics.profit[9], 1100)
+
+    def test_version_three_archive_keeps_sales_detail_and_flags_missing_total_profit(self):
+        day = date(2026, 8, 24)
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            legacy = Ledger(root / "legacy.sqlite3")
+            legacy.save(day, {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"})
+            legacy.close_revision(legacy.revision_snapshot(day))
+            with closing(sqlite3.connect(legacy.path)) as db, db:
+                db.execute("DROP TABLE revision_monthly_profit")
+                db.execute("PRAGMA user_version = 3")
+
+            ledger = Ledger(root / "dnevnik.sqlite3")
+            ledger.restore(legacy.path)
+            statistics = ledger.yearly_statistics(2026)
+            self.assertIsNone(statistics.incomplete_sales_through)
+            self.assertEqual(statistics.incomplete_profit_through, "2026-08")
+            self.assertEqual(statistics.sales[7], {"gold": (4000, 500)})
 
 
 if __name__ == "__main__":
