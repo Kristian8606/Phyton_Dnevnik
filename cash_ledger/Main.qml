@@ -474,12 +474,6 @@ ApplicationWindow {
                         LanguageMenuItem { language: "en"; text: "English"; ButtonGroup.group: languageGroup }
                     }
                     MenuItem {
-                        objectName: "dailyPrintMenuItem"
-                        text: qsTr("Автоматичен печат…")
-                        enabled: !win.testMode
-                        onTriggered: dailyPrintDialog.open()
-                    }
-                    MenuItem {
                         objectName: "updatesMenuItem"
                         text: win.updates.supported ? qsTr("Обновяване…") : qsTr("За „Дневник“…")
                         onTriggered: updatesDialog.open()
@@ -1102,6 +1096,8 @@ ApplicationWindow {
         anchors.fill: parent
         visible: navigationTabs.currentIndex === 2
         controller: win.controller
+        preferences: win.preferences
+        automaticPrintAvailable: !win.testMode
         tones: win.calendarTones
         localeName: win.localeName
         warningColor: win.warningColor
@@ -1223,90 +1219,6 @@ ApplicationWindow {
                     text: qsTr("Нов период")
                     primary: true
                     onClicked: closeRevisionDialog.confirm()
-                }
-            }
-        }
-    }
-
-    RoundedDialog {
-        id: dailyPrintDialog
-        objectName: "dailyPrintDialog"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        title: qsTr("Автоматичен печат")
-        width: Math.min(390, win.width - 32)
-
-        onOpened: {
-            const saved = win.preferences.dailyPrintTime
-            dailyPrintEnabled.checked = Boolean(saved)
-            dailyPrintTime.text = saved || "18:00"
-            dailyPrintError.text = ""
-        }
-
-        function saveSchedule() {
-            const time = dailyPrintTime.text.trim()
-            if (dailyPrintEnabled.checked && !time) {
-                dailyPrintError.text = qsTr("Въведи валиден час за печат.")
-                return
-            }
-            dailyPrintError.text = win.preferences.setDailyPrintTime(dailyPrintEnabled.checked ? time : "")
-            if (!dailyPrintError.text)
-                close()
-        }
-
-        contentItem: ColumnLayout {
-            spacing: 10
-            CheckBox {
-                id: dailyPrintEnabled
-                objectName: "dailyPrintEnabled"
-                text: qsTr("Печат всеки ден")
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                enabled: dailyPrintEnabled.checked
-                LedgerText {
-                    text: qsTr("Час (24-часов формат)")
-                    Layout.fillWidth: true
-                }
-                LedgerField {
-                    id: dailyPrintTime
-                    objectName: "dailyPrintTime"
-                    Layout.preferredWidth: 78
-                    maximumLength: 5
-                    placeholderText: "18:00"
-                    Accessible.name: qsTr("Час (24-часов формат)")
-                    horizontalAlignment: TextInput.AlignHCenter
-                    onAccepted: dailyPrintDialog.saveSchedule()
-                }
-            }
-            LedgerText {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: qsTr("Използва принтера по подразбиране. В 00:00 печата току-що приключилия ден.")
-                color: win.muted
-            }
-            LedgerText {
-                Layout.fillWidth: true
-                visible: text !== ""
-                wrapMode: Text.Wrap
-                text: win.preferences?.dailyPrintStatus || ""
-                color: win.muted
-            }
-            LedgerText {
-                id: dailyPrintError
-                Layout.fillWidth: true
-                visible: text !== ""
-                wrapMode: Text.Wrap
-                color: win.warningColor
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                LedgerButton { text: qsTr("Отказ"); onClicked: dailyPrintDialog.close() }
-                LedgerButton {
-                    objectName: "saveDailyPrintSchedule"
-                    primary: true
-                    text: qsTr("Запази")
-                    onClicked: dailyPrintDialog.saveSchedule()
                 }
             }
         }
