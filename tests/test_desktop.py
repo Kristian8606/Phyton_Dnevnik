@@ -742,9 +742,14 @@ class DesktopTests(unittest.TestCase):
                 draft = visual_item(root, "entry_interest")
                 click_item(draft)
                 self.assertIsNone(visual_item(root, "expandedOperationNote"))
+                self.assertFalse(draft.hasActiveFocus())
+                click_item(draft)
                 self.assertTrue(draft.hasActiveFocus())
 
                 click_note("gold")
+                click_item(visual_item(root, "statisticsTab"))
+                self.assertFalse(visual_item(root, "statisticsScreen").isVisible())
+                self.assertIsNone(visual_item(root, "expandedOperationNote"))
                 click_item(visual_item(root, "statisticsTab"))
                 self.assertTrue(visual_item(root, "statisticsScreen").isVisible())
                 window.findChild(QObject, "navigationTabs").setProperty("currentIndex", 0)
@@ -767,6 +772,63 @@ class DesktopTests(unittest.TestCase):
                 controller.goToday()
                 app.processEvents()
                 self.assertIsNone(visual_item(root, "expandedOperationNote"))
+            finally:
+                window.close()
+
+    def test_editing_an_expense_note_updates_only_the_text_on_the_original_day(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        previous = today - timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "ledger.sqlite3"
+            store = Ledger(database)
+            store.save(previous, {"income": "150", "cost": "25 Офис материали"})
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.resize(1350, 650)
+                self.assertEqual(controller.goTo(previous.isoformat()), "")
+                app.processEvents()
+
+                def click(item):
+                    self.assertIsNotNone(item)
+                    point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                     point.toPoint())
+                    QTest.qWait(30)
+
+                expense = visual_item(root, "saved_0_cost")
+                click(expense.childItems()[-1].childItems()[-1])
+                click(visual_item(root, "editOperationNote"))
+                editor = visual_item(root, "operationNoteEditor")
+                self.assertTrue(editor.hasActiveFocus())
+                self.assertEqual(editor.property("text"), "Офис материали")
+                editor.setProperty("text", "Пробна промяна")
+                click(visual_item(root, "cancelOperationNote"))
+                self.assertEqual(visual_item(root, "expandedOperationNote").property("text"), "Офис материали")
+                self.assertEqual(store.day(previous).rows[0]["cost"].note, "Офис материали")
+
+                click(visual_item(root, "editOperationNote"))
+                editor.setProperty("text", "Промяна без запис")
+                click(visual_item(root, "entry_interest"))
+                self.assertIsNone(visual_item(root, "operationNoteEditor"))
+                self.assertEqual(store.day(previous).rows[0]["cost"].note, "Офис материали")
+
+                click(expense.childItems()[-1].childItems()[-1])
+                click(visual_item(root, "editOperationNote"))
+                editor = visual_item(root, "operationNoteEditor")
+                editor.setProperty("text", "Офис материали и ремонт")
+                click(visual_item(root, "saveOperationNote"))
+
+                row = store.day(previous).rows[0]
+                self.assertEqual((row["cost"].value, row["cost"].note), (2500, "Офис материали и ремонт"))
+                self.assertEqual(row["income"].value, 15000)
+                self.assertEqual(store.day(today).carried_cash, 12500)
+                archived = Ledger(store.automatic_archive_path()).day(previous)
+                self.assertEqual(archived.rows[0]["cost"], row["cost"])
+                self.assertEqual(controller.dateIso, previous.isoformat())
+                self.assertEqual(visual_item(root, "weightWarning").property("text"), "Корекцията е записана.")
             finally:
                 window.close()
 

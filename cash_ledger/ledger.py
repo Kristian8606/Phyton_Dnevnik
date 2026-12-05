@@ -33,6 +33,13 @@ BLOCKS = {
     "pledges": (PLEDGE_FIELDS, ("pledge_no", "amount")),
     "purchases": (PURCHASE_FIELDS, ("gold", "silver", "gold_note", "silver_note")),
 }
+NOTE_COLUMNS = {
+    **dict.fromkeys(WEIGHTS, "weight_note"),
+    "income": "income_note",
+    "cost": "cost_note",
+    "buyGold": "gold_note",
+    "buySilver": "silver_note",
+}
 MONETARY = ("interest", "principal", "income", "cost", "pledgeAmount", *PURCHASE_FIELDS)
 WEIGHT_ERROR = "Един етикет допуска само един грамаж. Остави едно попълнено поле."
 WEIGHT_WITHOUT_SALE = "Грамаж се допуска само при продажба. Въведи „1“ в „Пр.“ или изчисти грамажа."
@@ -566,6 +573,19 @@ class Ledger:
             columns = ", ".join(f"{name} = ?" for name in BLOCKS[block][1])
             db.execute(f"UPDATE {block} SET {columns} WHERE id = ? AND day = ?",
                        (*record[1:], operation_id, record[0]))
+
+    def edit_note(self, day: date, block: str, operation_id: int, field: str,
+                  original_note: str, note: str) -> None:
+        if block not in BLOCKS or field not in BLOCKS[block][0] or field not in NOTE_COLUMNS:
+            raise ValidationError(localized("Избери операция от таблицата."))
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            _require_current_period(db, day.isoformat())
+            cell = self._operation(db, day, block, operation_id).get(field)
+            if cell is None or cell.note != original_note:
+                raise ValidationError(localized("Операцията е променена. Отвори я отново, за да видиш актуалните данни."))
+            db.execute(f"UPDATE {block} SET {NOTE_COLUMNS[field]} = ? WHERE id = ? AND day = ?",
+                       (note.strip(), operation_id, day.isoformat()))
 
     def archive_directory(self) -> Path:
         if self._preferred_archive is not None:

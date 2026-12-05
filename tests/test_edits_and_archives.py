@@ -55,6 +55,18 @@ class EditAndArchiveTests(unittest.TestCase):
         self.assertEqual(day.rows[0]["buyGold"].value, 300)
         self.assertEqual(self.store.day(DAY + timedelta(days=1)).summary["cash"], -1300)
 
+    def test_edit_note_keeps_the_current_weight_and_refuses_to_overwrite_changed_text(self):
+        sale, _ = self.make_sale()
+        original = self.store.read_operation(DAY, "contracts", sale)
+        self.store.edit(DAY, "contracts", sale, {"marker": "1", "contract": "0041", "interest": "40",
+                        "principal": "100", "gold": "4 Пръстен"}, original)
+        self.store.edit_note(DAY, "contracts", sale, "gold", "Пръстен", "Пръстен\nОригинална кутия")
+        with self.assertRaises(ValidationError):
+            self.store.edit_note(DAY, "contracts", sale, "gold", "Пръстен", "Остарял текст")
+        current = self.store.read_operation(DAY, "contracts", sale)["gold"]
+        self.assertEqual((current.value, current.unit_price), (400, 3500))
+        self.assertEqual(current.note, "Пръстен\nОригинална кутия")
+
     def test_edit_rejects_invalid_or_stale_data(self):
         sale, _ = self.make_sale()
         initial = self.store.read_operation(DAY, "contracts", sale)

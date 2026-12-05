@@ -8,7 +8,6 @@ ApplicationWindow {
     required property QtObject controller
     required property QtObject preferences
     required property QtObject updates
-    required property QtObject windowClicks
     visible: true
     property bool testMode: false
     property bool sessionEnabled: false
@@ -143,6 +142,7 @@ ApplicationWindow {
             showResult(record)
             return
         }
+        operations.expandedNote = null
         editDialog.title = record.title
         editDialog.operationDate = record.date
         editDialog.fields = record.fields
@@ -180,19 +180,19 @@ ApplicationWindow {
         }
     }
 
-    Connections {
-        target: win.windowClicks
-        function onClicked(position) {
-            const note = operations.expandedNote
-            if (!note || operations.itemAtIndex(note.row)?.containsNote(position))
-                return
+    function dismissNoteOutsideRow(position) {
+        const note = operations.expandedNote
+        if (!note)
+            return false
 
-            // Let the clicked control update the note before dismissing it.
-            Qt.callLater(() => {
-                if (operations.expandedNote === note)
-                    operations.expandedNote = null
-            })
-        }
+        const row = operations.itemAtIndex(note.row)
+        if (row && tableScroll.contains(tableScroll.mapFromItem(null, position.x, position.y))
+                && operations.contains(operations.mapFromItem(null, position.x, position.y))
+                && row.contains(row.mapFromItem(null, position.x, position.y)))
+            return false
+
+        operations.expandedNote = null
+        return true
     }
 
     component LedgerText: Label {
@@ -793,11 +793,6 @@ ApplicationWindow {
                                 width: operations.width
                                 height: operationRow.height + notePanel.height
 
-                                function containsNote(scenePosition) {
-                                    return notePanel.active && notePanel.contains(
-                                        notePanel.mapFromItem(null, scenePosition.x, scenePosition.y))
-                                }
-
                                 Row {
                                     id: operationRow
                                     height: cells.reduce((tallest, cell, index) => {
@@ -903,8 +898,31 @@ ApplicationWindow {
                                     active: operation.noteColumn >= 0
                                     visible: active
                                     sourceComponent: Rectangle {
+                                        id: noteCard
+                                        readonly property int columnIndex: operation.noteColumn
+                                        readonly property var column: win.controller.columns[columnIndex]
+                                        readonly property var cell: operation.cells[columnIndex]
+                                        readonly property string originalNote: cell?.note || ""
+                                        property bool editing: false
+                                        property string errorText: ""
                                         implicitHeight: noteLayout.implicitHeight + 16
                                         color: win.positiveBg
+
+                                        onColumnIndexChanged: {
+                                            editing = false
+                                            errorText = ""
+                                        }
+
+                                        function saveNote() {
+                                            const journal = win
+                                            const result = journal.controller.saveOperationNote(
+                                                column.block, cell.operationId, column.key, originalNote, noteEditor.text)
+                                            if (result.ok)
+                                                journal.showResult(result)
+                                            else
+                                                errorText = result.message
+                                        }
+
                                         Rectangle {
                                             anchors.bottom: parent.bottom
                                             width: parent.width
@@ -923,9 +941,43 @@ ApplicationWindow {
                                                 Layout.fillWidth: true
                                                 LedgerText {
                                                     Layout.fillWidth: true
-                                                    text: qsTranslate("Dnevnik", win.controller.columns[operation.noteColumn]?.label || "")
+                                                    text: qsTranslate("Dnevnik", noteCard.column?.label || "")
                                                     color: win.accent
                                                     font.weight: Font.DemiBold
+                                                }
+                                                LedgerButton {
+                                                    objectName: "editOperationNote"
+                                                    visible: !noteCard.editing
+                                                    Layout.preferredHeight: 25
+                                                    padding: 3
+                                                    text: qsTr("Редактирай")
+                                                    onClicked: {
+                                                        noteEditor.text = noteCard.originalNote
+                                                        noteCard.editing = true
+                                                        noteEditor.forceActiveFocus()
+                                                        noteEditor.cursorPosition = noteEditor.length
+                                                    }
+                                                }
+                                                LedgerButton {
+                                                    objectName: "cancelOperationNote"
+                                                    visible: noteCard.editing
+                                                    Layout.preferredHeight: 25
+                                                    padding: 3
+                                                    text: qsTr("Отказ")
+                                                    onClicked: {
+                                                        noteCard.editing = false
+                                                        noteCard.errorText = ""
+                                                    }
+                                                }
+                                                LedgerButton {
+                                                    objectName: "saveOperationNote"
+                                                    visible: noteCard.editing
+                                                    enabled: noteEditor.text.trim() !== noteCard.originalNote
+                                                    Layout.preferredHeight: 25
+                                                    padding: 3
+                                                    primary: true
+                                                    text: qsTr("Запиши")
+                                                    onClicked: noteCard.saveNote()
                                                 }
                                                 LedgerButton {
                                                     objectName: "collapseOperationNote"
@@ -943,9 +995,10 @@ ApplicationWindow {
                                             }
                                             TextEdit {
                                                 objectName: "expandedOperationNote"
+                                                visible: !noteCard.editing
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: Math.ceil(contentHeight)
-                                                text: operation.cells[operation.noteColumn]?.note || ""
+                                                text: noteCard.originalNote
                                                 textFormat: TextEdit.PlainText
                                                 wrapMode: TextEdit.Wrap
                                                 readOnly: true
@@ -954,6 +1007,34 @@ ApplicationWindow {
                                                 color: win.ink
                                                 selectionColor: win.actionFill
                                                 selectedTextColor: win.accentText
+                                            }
+                                            TextArea {
+                                                id: noteEditor
+                                                objectName: "operationNoteEditor"
+                                                visible: noteCard.editing
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: Math.max(48, Math.ceil(contentHeight) + topPadding + bottomPadding)
+                                                padding: 7
+                                                textFormat: TextEdit.PlainText
+                                                wrapMode: TextEdit.Wrap
+                                                selectByMouse: true
+                                                font: valueFont.font
+                                                color: win.ink
+                                                selectionColor: win.actionFill
+                                                selectedTextColor: win.accentText
+                                                Accessible.name: qsTr("Коментар")
+                                                background: Rectangle {
+                                                    radius: 8
+                                                    color: win.paper
+                                                    border.color: noteEditor.activeFocus ? win.accent : win.line
+                                                }
+                                            }
+                                            LedgerText {
+                                                visible: text !== ""
+                                                Layout.fillWidth: true
+                                                text: noteCard.errorText
+                                                color: win.warningColor
+                                                wrapMode: Text.Wrap
                                             }
                                         }
                                     }
