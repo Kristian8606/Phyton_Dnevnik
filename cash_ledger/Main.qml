@@ -32,6 +32,11 @@ ApplicationWindow {
                                 || (currentTheme === "system"
                                     && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)
     readonly property string localeName: preferences && preferences.language === "en" ? "en_GB" : "bg_BG"
+    readonly property var referencePriceFields: [
+        {key: "buy", label: qsTr("Купува")}, {key: "pledge", label: qsTr("Залага")},
+        {key: "sellOld", label: qsTr("Продава старо")}, {key: "sellNew", label: qsTr("Продава ново")}
+    ]
+    readonly property var savedReferencePrices: preferences?.referencePrices ?? ({})
 
     palette.window: win.paper
     palette.windowText: win.ink
@@ -138,7 +143,8 @@ ApplicationWindow {
             const values = editDialog.draft()
             if (editDialog.fields.some(field => field.text !== values[field.key])) {
                 correction = {
-                    title: editDialog.title, date: editDialog.operationDate, initialField: editDialog.initialField,
+                    title: editDialog.title, date: editDialog.operationDate, iso: editDialog.operationIso,
+                    initialField: editDialog.initialField,
                     fields: editDialog.fields.map(field => ({
                         key: field.key, label: field.label, weight: field.weight, text: values[field.key]
                     }))
@@ -205,6 +211,7 @@ ApplicationWindow {
     function showOperationEditor(record, field) {
         editDialog.title = record.title
         editDialog.operationDate = record.date
+        editDialog.operationIso = record.iso
         editDialog.fields = record.fields
         editDialog.initialField = field
         editDialog.errorText = ""
@@ -530,6 +537,11 @@ ApplicationWindow {
                         LanguageMenuItem { language: "en"; text: "English"; ButtonGroup.group: languageGroup }
                     }
                     MenuItem {
+                        objectName: "referencePricesMenuItem"
+                        text: qsTr("Цени")
+                        onTriggered: referencePricesDialog.open()
+                    }
+                    MenuItem {
                         objectName: "updatesMenuItem"
                         text: win.updates.supported ? qsTr("Обновяване…") : qsTr("За „Дневник“…")
                         onTriggered: updatesDialog.open()
@@ -556,16 +568,30 @@ ApplicationWindow {
         visible: navigationTabs.currentIndex === 0
         spacing: 0
 
-        Rectangle {
+        Flickable {
+            id: balanceScroll
             Layout.preferredWidth: 214
             Layout.fillHeight: true
-            color: win.balancePane
+            contentWidth: width
+            contentHeight: balancePanel.implicitHeight + 30
+            interactive: contentHeight > height
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            Rectangle {
+                parent: balanceScroll
+                anchors.fill: parent
+                z: -1
+                color: win.balancePane
+            }
 
             ColumnLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 15
+                id: balancePanel
+                x: 15
+                y: 15
+                width: balanceScroll.width - 30
                 spacing: 9
 
                 RowLayout {
@@ -776,6 +802,41 @@ ApplicationWindow {
                     }
                 }
 
+                ColumnLayout {
+                    objectName: "referencePricesPanel"
+                    Layout.fillWidth: true
+                    spacing: 5
+                    visible: win.referencePriceFields.some(field => Boolean(win.savedReferencePrices[field.key]))
+                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.balanceLine; opacity: 0.55 }
+                    LedgerText {
+                        text: qsTr("Цени")
+                        color: win.balanceMuted
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                    }
+                    Repeater {
+                        model: win.referencePriceFields
+                        delegate: RowLayout {
+                            id: priceLine
+                            required property var modelData
+                            Layout.fillWidth: true
+                            visible: referenceValue.text.length > 0
+                            LedgerText { text: priceLine.modelData.label; color: win.balanceMuted; font.pixelSize: 11 }
+                            LedgerText {
+                                id: referenceValue
+                                objectName: "referencePriceValue_" + priceLine.modelData.key
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: win.savedReferencePrices[priceLine.modelData.key] || ""
+                                textFormat: Text.PlainText
+                                color: win.balanceMuted
+                                font.pixelSize: 11
+                                horizontalAlignment: Text.AlignRight
+                                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -808,7 +869,7 @@ ApplicationWindow {
                     }
 
                     FontMetrics { id: valueFont; font.pixelSize: 13 }
-                    FontMetrics { id: weightFont; font.pixelSize: 15; font.bold: true }
+                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: Font.DemiBold }
                     FontMetrics { id: detailFont; font.pixelSize: 11 }
 
                     Column {
@@ -905,8 +966,8 @@ ApplicationWindow {
 
                                 Row {
                                     id: operationRow
-                                    height: Math.ceil(Math.max(valueFont.height + 4, weightFont.height + 2))
-                                        + (cells.some(cell => Boolean(cell.note)) ? Math.ceil(detailFont.height) : 0)
+                                    height: Math.ceil(Math.max(valueFont.height, weightFont.height))
+                                        + (cells.some(cell => Boolean(cell.note)) ? Math.ceil(detailFont.height) + 4 : 2)
                                     Repeater {
                                         model: win.controller.columns
                                         delegate: ColumnCell {
@@ -1517,6 +1578,77 @@ ApplicationWindow {
     }
 
     RoundedDialog {
+        id: referencePricesDialog
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: qsTr("Цени")
+        width: Math.min(390, win.width - 32)
+        property string errorText: ""
+
+        onOpened: {
+            errorText = ""
+            for (let index = 0; index < referenceInputs.count; index++) {
+                const item = referenceInputs.itemAt(index)
+                item.editor.text = win.savedReferencePrices[item.modelData.key] || ""
+            }
+            referenceInputs.itemAt(0).editor.forceActiveFocus()
+        }
+
+        function save() {
+            const prices = {}
+            for (let index = 0; index < referenceInputs.count; index++) {
+                const item = referenceInputs.itemAt(index)
+                prices[item.modelData.key] = item.editor.text
+            }
+            errorText = win.preferences.setReferencePrices(prices)
+            if (!errorText)
+                close()
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 9
+            Repeater {
+                id: referenceInputs
+                model: win.referencePriceFields
+                delegate: RowLayout {
+                    id: priceInput
+                    required property var modelData
+                    property alias editor: field
+                    Layout.fillWidth: true
+                    LedgerText {
+                        Layout.preferredWidth: 106
+                        text: priceInput.modelData.label
+                    }
+                    LedgerField {
+                        id: field
+                        objectName: "referencePriceInput_" + priceInput.modelData.key
+                        Layout.fillWidth: true
+                        Accessible.name: priceInput.modelData.label
+                        onAccepted: referencePricesDialog.save()
+                    }
+                }
+            }
+            LedgerText {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: referencePricesDialog.errorText
+                color: win.warningColor
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                LedgerButton { text: qsTr("Отказ"); onClicked: referencePricesDialog.close() }
+                LedgerButton {
+                    objectName: "saveReferencePrices"
+                    text: qsTr("Запази")
+                    primary: true
+                    onClicked: referencePricesDialog.save()
+                }
+            }
+        }
+    }
+
+    RoundedDialog {
         id: updatesDialog
         objectName: "updatesDialog"
         anchors.centerIn: Overlay.overlay
@@ -1607,6 +1739,8 @@ ApplicationWindow {
         property var fields: []
         property string initialField: ""
         property string operationDate: ""
+        property string operationIso: ""
+        readonly property bool administratorRequired: operationIso !== "" && operationIso < win.controller.todayIso
         property string weightProblem: ""
         property string errorText: ""
 
@@ -1623,6 +1757,7 @@ ApplicationWindow {
             else
                 editor.selectAll()
         }
+        onClosed: pastEditPassword.clear()
 
         function draft() {
             const values = {}
@@ -1636,9 +1771,12 @@ ApplicationWindow {
         function saveChanges() {
             if (weightProblem)
                 return
-            const result = win.controller.saveEdit(draft())
+            const result = win.controller.saveEdit(draft(), pastEditPassword.text)
+            pastEditPassword.clear()
             if (!result.ok) {
                 errorText = result.message
+                if (result.authorizationRequired && pastEditPassword.visible)
+                    pastEditPassword.forceActiveFocus()
                 return
             }
             close()
@@ -1674,6 +1812,17 @@ ApplicationWindow {
                     }
                 }
             }
+            LedgerField {
+                id: pastEditPassword
+                objectName: "pastEditAdministratorPassword"
+                Layout.fillWidth: true
+                visible: editDialog.administratorRequired
+                placeholderText: qsTr("Парола на администратора")
+                echoMode: TextInput.Password
+                maximumLength: 512
+                onTextEdited: editDialog.errorText = ""
+                onAccepted: editDialog.saveChanges()
+            }
             LedgerText {
                 objectName: "editWeightWarning"
                 Layout.fillWidth: true
@@ -1686,7 +1835,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 LedgerButton { text: qsTr("Отказ"); onClicked: editDialog.close() }
-                LedgerButton { text: qsTr("Запиши"); primary: true; onClicked: editDialog.saveChanges() }
+                LedgerButton {
+                    objectName: "saveOperationEdit"
+                    text: qsTr("Запиши")
+                    primary: true
+                    onClicked: editDialog.saveChanges()
+                }
             }
         }
     }

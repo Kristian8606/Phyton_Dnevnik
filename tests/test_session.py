@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -135,6 +135,64 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(ledger.day(date.today()).rows, [])
             self.assertEqual(ledger.day(date.today()).summary["cash"], 2500)
             self.assertEqual(len(ledger.revision_history()), 1)
+        finally:
+            session.sign_out()
+            gate.close()
+            app.processEvents()
+
+    def test_past_corrections_require_the_administrator_password_each_time(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        database = directory / "ledger.sqlite3"
+        ledger = Ledger(database)
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        ledger.save(yesterday, {"income": "25"})
+        ledger.save(today, {"income": "50"})
+        accounts = LocalAccounts(directory / "access" / "accounts.sqlite3")
+        accounts.register("Админ", "admin-password", "4826", as_administrator=True)
+        accounts.register("Юзър", "user-password", "0000")
+        session = DesktopSession(directory, lambda: database)
+        self.assertTrue(session.start())
+        gate = session._access_engine.rootObjects()[0]
+        try:
+            self.assertEqual(session.submit("Юзър", "user-password", ""), "")
+            journal = session._work_engine.rootObjects()[0]
+            controller = journal.property("controller")
+            self.assertEqual(controller.goTo(yesterday.isoformat()), "")
+            operation = ledger.day(yesterday).operation_ids[0]["cash_movements"]
+            journal.openOperation("cash_movements", str(operation), "income")
+            QTest.qWait(40)
+            self.assertFalse(controller.saveEdit({"income": "30"})["ok"])
+            self.assertEqual(ledger.day(yesterday).summary["cash"], 2500)
+
+            password = journal.findChild(QObject, "pastEditAdministratorPassword")
+            self.assertTrue(password.property("visible"))
+            editor = journal.activeFocusItem()
+            self.assertEqual(editor.objectName(), "edit_income")
+            editor.setProperty("text", "30")
+            save = journal.findChild(QObject, "saveOperationEdit")
+            password.setProperty("text", "user-password")
+            save.clicked.emit()
+            self.assertEqual(ledger.day(yesterday).summary["cash"], 2500)
+            self.assertEqual(password.property("text"), "")
+            password.setProperty("text", "admin-password")
+            save.clicked.emit()
+            self.assertEqual(ledger.day(yesterday).summary["cash"], 3000)
+            self.assertEqual(ledger.day(today).summary["cash"], 8000)
+            self.assertEqual(journal.findChild(QObject, "activeUserLabel").property("text"), "Юзър")
+
+            journal.openOperation("cash_movements", str(operation), "income")
+            self.assertFalse(controller.saveEdit({"income": "35"})["ok"])
+            self.assertEqual(password.property("text"), "")
+            QTest.keyClick(journal, Qt.Key.Key_Escape)
+            self.assertEqual(controller.goToday(), "")
+            operation = ledger.day(today).operation_ids[0]["cash_movements"]
+            journal.openOperation("cash_movements", str(operation), "income")
+            QTest.qWait(40)
+            self.assertFalse(password.property("visible"))
+            self.assertTrue(controller.saveEdit({"income": "55"})["ok"])
+            self.assertEqual(ledger.day(today).summary["cash"], 8500)
         finally:
             session.sign_out()
             gate.close()

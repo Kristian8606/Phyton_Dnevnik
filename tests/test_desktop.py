@@ -3,6 +3,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
 from datetime import date, datetime, timedelta
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -11,7 +12,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QObject, QPointF, Qt, qInstallMessageHandler
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtQuick import QQuickItem, QQuickWindow
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFont, QFontMetricsF, QGuiApplication
 from PySide6.QtTest import QTest
 
 from cash_ledger.desktop import make_window
@@ -203,6 +204,11 @@ class DesktopTests(unittest.TestCase):
                 editor = visual_item(journal.contentItem(), "edit_cost")
                 self.assertEqual(editor.property("text"), "10 Нова бележка")
                 editor.forceActiveFocus()
+                QTest.keyClick(journal, Qt.Key.Key_Return)
+                self.assertEqual(ledger.day(before_midnight.date()).rows[0]["cost"].note, "Стара бележка")
+                password = journal.findChild(QObject, "pastEditAdministratorPassword")
+                self.assertTrue(password.property("visible"))
+                password.setProperty("text", "demo-admin-password")
                 QTest.keyClick(journal, Qt.Key.Key_Return)
                 self.assertEqual(ledger.day(before_midnight.date()).rows[0]["cost"].note, "Нова бележка")
             finally:
@@ -411,7 +417,8 @@ class DesktopTests(unittest.TestCase):
             path = Path(temporary) / "ledger.sqlite3"
             ledger = Ledger(path)
             ledger.save(first_day, {"income": "1225", "cost": "25"})
-            engine, controller = make_window(path, session_enabled=True, active_username="Ива")
+            engine, controller = make_window(path, session_enabled=True, active_username="Ива",
+                                             verify_admin_password=lambda password: password == "admin-password")
             window = engine.rootObjects()[0]
             try:
                 app.processEvents()
@@ -436,7 +443,8 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(len(ledger.day(first_day).rows), 1)
                 self.assertEqual(ledger.revision_history(), [])
 
-                self.assertTrue(controller.saveEdit({"income": "1250", "cost": "25"})["ok"])
+                self.assertFalse(controller.saveEdit({"income": "1250", "cost": "25"})["ok"])
+                self.assertTrue(controller.saveEdit({"income": "1250", "cost": "25"}, "admin-password")["ok"])
                 self.assertEqual(controller.dateIso, current_day.isoformat())
                 self.assertEqual(controller.rows.rowCount(), 0)
                 self.assertEqual(controller.summary["carried"], "1\u00a0225,00 €")
@@ -525,6 +533,60 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue(reopened.rootObjects()[0].property("dark"))
             finally:
                 reopened.rootObjects()[0].close()
+
+    def test_reference_prices_are_shared_across_days_and_hidden_when_empty(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "dnevnik.sqlite3"
+
+            def item(window, name):
+                result = visual_item(window.contentItem(), name)
+                self.assertIsNotNone(result, name)
+                return result
+
+            def click(window, name):
+                control = item(window, name)
+                point = control.mapToScene(QPointF(control.width() / 2, control.height() / 2))
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint())
+                app.processEvents()
+
+            def open_prices(window):
+                click(window, "settingsButton")
+                click(window, "referencePricesMenuItem")
+                QTest.qWait(40)
+
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                window.resize(760, 520)
+                app.processEvents()
+                self.assertFalse(item(window, "referencePricesPanel").isVisible())
+                open_prices(window)
+                item(window, "referencePriceInput_buy").setProperty("text", "95 €/г")
+                item(window, "referencePriceInput_pledge").setProperty("text", "90 €/г")
+                item(window, "referencePriceInput_sellOld").setProperty("text", "105 €/г")
+                item(window, "referencePriceInput_sellNew").setProperty("text", "по етикет")
+                click(window, "saveReferencePrices")
+                self.assertTrue(item(window, "referencePricesPanel").isVisible())
+                self.assertEqual(item(window, "referencePriceValue_buy").property("text"), "95 €/г")
+                self.assertEqual(item(window, "referencePriceValue_sellNew").property("text"), "по етикет")
+                self.assertEqual(controller.goTo((date.today() - timedelta(days=1)).isoformat()), "")
+                self.assertEqual(item(window, "referencePriceValue_pledge").property("text"), "90 €/г")
+            finally:
+                window.close()
+
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                app.processEvents()
+                self.assertEqual(item(window, "referencePriceValue_sellOld").property("text"), "105 €/г")
+                open_prices(window)
+                for key in ("buy", "pledge", "sellOld", "sellNew"):
+                    item(window, f"referencePriceInput_{key}").setProperty("text", "")
+                click(window, "saveReferencePrices")
+                self.assertFalse(item(window, "referencePricesPanel").isVisible())
+            finally:
+                window.close()
 
     def test_revision_tab_shows_the_current_cash_and_preserves_the_draft(self):
         app = QGuiApplication.instance() or QGuiApplication([])
@@ -1018,6 +1080,8 @@ class DesktopTests(unittest.TestCase):
                 self.assertLessEqual(plain.height(), 25)
                 self.assertIsNotNone(sale_without_note)
                 self.assertEqual(sale_without_note.height(), plain.height())
+                plain_label = plain.childItems()[-1].childItems()[0].childItems()[0]
+                self.assertEqual(plain.height(), ceil(QFontMetricsF(plain_label.property("font")).height()) + 2)
                 self.assertGreater(sale.height(), plain.height())
                 self.assertLessEqual(sale.mapToScene(QPointF()).y(), 120)
                 for cell, expected_price in ((sale, "28,00 €/г"), (sale_without_note, "100\u00a0008,00 €/г")):
@@ -1025,6 +1089,9 @@ class DesktopTests(unittest.TestCase):
                     line, note = details.childItems()
                     grams, price = line.childItems()
                     self.assertEqual(grams.property("text"), "5,00")
+                    weight_font = grams.property("font")
+                    self.assertEqual(weight_font.pixelSize(), 13)
+                    self.assertEqual(weight_font.weight(), QFont.Weight.DemiBold)
                     self.assertEqual(price.property("text"), expected_price)
                     self.assertTrue(price.isVisible())
                     self.assertGreaterEqual(price.x(), grams.x() + grams.width())
@@ -1139,7 +1206,7 @@ class DesktopTests(unittest.TestCase):
             database = Path(temporary) / "ledger.sqlite3"
             store = Ledger(database)
             store.save(previous, {"income": "150", "cost": "25 Офис материали"})
-            engine, controller = make_window(database)
+            engine, controller = make_window(database, verify_admin_password=lambda secret: secret == "admin-password")
             window = engine.rootObjects()[0]
             try:
                 root = window.contentItem()
@@ -1164,6 +1231,12 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(editor.property("text"), "25,00 Офис материали")
                 editor.setProperty("text", "25,00 Офис материали и ремонт")
                 editor.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Return)
+                QTest.qWait(30)
+                self.assertEqual(store.day(previous).rows[0]["cost"].note, "Офис материали")
+                password = visual_item(root, "pastEditAdministratorPassword")
+                self.assertTrue(password.isVisible())
+                password.setProperty("text", "admin-password")
                 QTest.keyClick(window, Qt.Key.Key_Return)
                 QTest.qWait(30)
 

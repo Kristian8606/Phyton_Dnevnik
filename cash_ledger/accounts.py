@@ -193,3 +193,11 @@ class LocalAccounts:
                     (NOT :administrator_only OR username_key = (SELECT username_key FROM administrator))
             """, {"username": username_key(username), "administrator_only": administrator_only}).fetchone()
         return _matches(record, password)
+
+    def authenticate_administrator_password(self, password: str) -> bool:
+        with closing(sqlite3.connect(self._path)) as db:
+            record = db.execute("""
+                SELECT salt, password_hash FROM accounts
+                WHERE username_key = (SELECT username_key FROM administrator)
+            """).fetchone()
+        return _matches(record, password)

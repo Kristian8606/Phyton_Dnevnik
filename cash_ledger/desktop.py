@@ -142,12 +142,14 @@ class LedgerWindow(QObject):
     changed = Signal()
 
     def __init__(self, database: Path, parent=None, *, session_enabled=False,
-                 is_administrator=False, verify_admin=None, archive_directory=None, active_username=""):
+                 is_administrator=False, verify_admin=None, verify_admin_password=None,
+                 archive_directory=None, active_username=""):
         super().__init__(parent)
         self._ledger = Ledger(database, archive_directory=archive_directory)
         self._session_enabled = session_enabled
         self._is_administrator = is_administrator
         self._verify_admin = verify_admin
+        self._verify_admin_password = verify_admin_password
         self._last_local_day = date.today()
         self._day = self._last_local_day
         self._active_username = active_username if session_enabled else ""
@@ -178,12 +180,11 @@ class LedgerWindow(QObject):
         self._operation_ids = day.operation_ids
         display = [_screen_row(row, ids) for row, ids in zip(day.rows, day.operation_ids)]
         font = QFont()
-        font.setPixelSize(15)
-        font.setBold(True)
-        weight_metrics = QFontMetrics(font)
-        font.setBold(False)
         font.setPixelSize(13)
         text_metrics = QFontMetrics(font)
+        font.setWeight(QFont.Weight.DemiBold)
+        weight_metrics = QFontMetrics(font)
+        font.setWeight(QFont.Weight.Normal)
         font.setPixelSize(11)
         price_metrics = QFontMetrics(font)
         self._widths = [col["width"] for col in QML_COLUMNS]
@@ -540,7 +541,8 @@ class LedgerWindow(QObject):
                     text += " " + cell.note
             fields.append({"key": column["key"], "label": localized(column["label"]),
                            "weight": column["weight"], "text": text})
-        return {"ok": True, "fields": fields, "title": localized(BLOCK_LABELS[block]), "date": self.dateText}
+        return {"ok": True, "fields": fields, "title": localized(BLOCK_LABELS[block]),
+                "date": self.dateText, "iso": self._day.isoformat()}
 
     def pending_edit(self):
         return self._editing
@@ -548,14 +550,22 @@ class LedgerWindow(QObject):
     def resume_edit(self, context):
         self._editing = context
 
-    @Slot("QVariantMap", result="QVariantMap")
-    def saveEdit(self, fields):
+    @Slot("QVariantMap", str, result="QVariantMap")
+    def saveEdit(self, fields, administrator_password=""):
         if self._editing is None:
             return {"ok": False, "message": localized("Избери операция от таблицата.")}
         day, block, record_id, original = self._editing
+        today = date.today()
         try:
+            if day < today:
+                if not administrator_password:
+                    return {"ok": False, "authorizationRequired": True,
+                            "message": localized("За корекция на минал ден въведи паролата на администратора.")}
+                if self._verify_admin_password is None or not self._verify_admin_password(administrator_password):
+                    return {"ok": False, "authorizationRequired": True,
+                            "message": localized("Паролата на администратора е грешна.")}
             self._ledger.edit(day, block, record_id, fields, original,
-                              worker=self._active_username, worked_on=date.today())
+                              worker=self._active_username, worked_on=today)
         except ValidationError as error:
             return {"ok": False, "message": str(error)}
         except sqlite3.Error as error:
@@ -629,7 +639,7 @@ class NoteDismissal(QObject):
 
 def make_window(database: Path, *, demo: bool = False, preferences: Preferences | None = None,
                 session_enabled: bool = False, visible: bool = True,
-                is_administrator: bool = False, verify_admin=None,
+                is_administrator: bool = False, verify_admin=None, verify_admin_password=None,
                 active_username: str = "", archive_directory: Path | None = None):
     if QQuickStyle.name() != "Basic":
         QQuickStyle.setStyle("Basic")
@@ -638,6 +648,7 @@ def make_window(database: Path, *, demo: bool = False, preferences: Preferences 
     controller = LedgerWindow(
         database, engine, session_enabled=session_enabled,
         is_administrator=is_administrator, verify_admin=verify_admin,
+        verify_admin_password=verify_admin_password,
         archive_directory=archive_directory, active_username=active_username,
     )
     preferences.languageChanged.connect(engine.retranslate)

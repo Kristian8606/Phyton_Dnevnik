@@ -112,6 +112,7 @@ class DesktopSession(QObject):
                 session_enabled=True, visible=self._show_windows, active_username=username.strip(),
                 archive_directory=self._archive_directory,
                 is_administrator=administrator, verify_admin=verify_administrator,
+                verify_admin_password=self._accounts.authenticate_administrator_password,
             )
         except (OSError, sqlite3.Error) as exc:
             return localized("Дневникът не можа да се отвори.") + f" {exc}"
