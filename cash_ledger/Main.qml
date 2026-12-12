@@ -622,7 +622,7 @@ ApplicationWindow {
                 color: win.balancePane
             }
 
-            ColumnLayout {
+            Column {
                 id: balancePanel
                 x: 12
                 y: 12
@@ -630,7 +630,7 @@ ApplicationWindow {
                 spacing: 7
 
                 RowLayout {
-                    Layout.fillWidth: true
+                    width: balancePanel.width
                     spacing: 6
                     LedgerButton {
                         id: findNumberButton
@@ -656,7 +656,7 @@ ApplicationWindow {
                 }
 
                 Rectangle {
-                    Layout.fillWidth: true
+                    width: balancePanel.width
                     implicitHeight: dateStrip.implicitHeight + 6
                     radius: 14
                     color: win.paper
@@ -748,7 +748,7 @@ ApplicationWindow {
 
                 Rectangle {
                     objectName: "balanceCard"
-                    Layout.fillWidth: true
+                    width: balancePanel.width
                     implicitHeight: 88
                     radius: 16
                     gradient: Gradient {
@@ -762,6 +762,7 @@ ApplicationWindow {
                         LedgerText { text: qsTr("Каса към датата"); color: win.balanceMuted; font.pixelSize: 12 }
                         LedgerText {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: win.controller.summary.cash
                             color: win.balanceInk
                             font.pixelSize: 27
@@ -773,12 +774,13 @@ ApplicationWindow {
                 }
 
                 ColumnLayout {
-                    Layout.fillWidth: true
+                    width: balancePanel.width
                     spacing: 2
                     LedgerText { text: qsTr("Пренос от предния ден"); color: win.balanceMuted; font.pixelSize: 11 }
                     LedgerText {
                         objectName: "carriedCash"
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: win.controller.summary.carried
                         color: win.balanceInk
                         font.pixelSize: 15
@@ -788,7 +790,7 @@ ApplicationWindow {
                     }
                 }
 
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.balanceLine; opacity: 0.55 }
+                Rectangle { width: balancePanel.width; height: 1; color: win.balanceLine; opacity: 0.55 }
 
                 Repeater {
                     model: [
@@ -798,13 +800,14 @@ ApplicationWindow {
                     ]
                     delegate: RowLayout {
                         required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 26
+                        width: balancePanel.width
+                        height: 26
                         LedgerText { text: parent.modelData.label; color: win.balanceMuted; font.pixelSize: 12 }
                         Item { Layout.fillWidth: true }
                         LedgerText {
                             objectName: "summaryValue_" + parent.modelData.key
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: win.controller.summary[parent.modelData.key]
                             color: win.balanceInk
                             horizontalAlignment: Text.AlignRight
@@ -817,7 +820,7 @@ ApplicationWindow {
 
                 ColumnLayout {
                     objectName: "referencePricesPanel"
-                    Layout.fillWidth: true
+                    width: balancePanel.width
                     spacing: 5
                     visible: win.referencePriceFields.some(field => Boolean(win.savedReferencePrices[field.key]))
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.balanceLine; opacity: 0.55 }

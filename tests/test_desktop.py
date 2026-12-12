@@ -1325,7 +1325,7 @@ class DesktopTests(unittest.TestCase):
             try:
                 root = window.contentItem()
                 window.resize(680, 480)
-                app.processEvents()
+                QTest.qWait(40)
                 self.assertEqual((window.width(), window.height()), (680, 480))
                 self.assertEqual((window.minimumWidth(), window.minimumHeight()), (680, 480))
                 balance = visual_item(root, "balanceCard")
@@ -1341,7 +1341,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertGreater(controller.widths[-1], controller.widths[-2])
                 silver_input = visual_item(root, "entry_buySilver")
                 silver_input.forceActiveFocus()
-                app.processEvents()
+                QTest.qWait(40)
                 self.assertLessEqual(silver_input.mapToScene(QPointF(silver_input.width(), 0)).x(), window.width())
 
                 self.assertEqual(controller.goTo(previous.isoformat()), "")
