@@ -224,12 +224,25 @@ ApplicationWindow {
             return
         }
         searchSelection = match
+        searchHighlightTimer.restart()
         showStatus("")
         numberSearch.close()
         Qt.callLater(() => {
             operations.positionViewAtIndex(result.row, ListView.Contain)
             ensureFieldVisible(groupWidth({ first: 0, count: result.column }), cellWidth(result.column))
         })
+    }
+
+    function clearSearchSelection() {
+        searchHighlightTimer.stop()
+        searchSelection = null
+    }
+
+    Timer {
+        id: searchHighlightTimer
+        objectName: "searchHighlightTimer"
+        interval: 10000
+        onTriggered: win.clearSearchSelection()
     }
 
     Shortcut {
@@ -243,6 +256,8 @@ ApplicationWindow {
     Connections {
         target: win.controller
         function onChanged() {
+            if (win.searchSelection !== null && win.searchSelection.iso !== win.controller.dateIso)
+                win.clearSearchSelection()
             if (pastEntryWindow.visible && (pastEntryWindow.targetIso !== win.controller.dateIso
                                             || win.controller.isToday))
                 pastEntryWindow.close()
@@ -1417,7 +1432,7 @@ ApplicationWindow {
             close()
             for (let index = 0; index < entries.count; index++)
                 entries.itemAt(index).editor.clear()
-            win.searchSelection = null
+            win.clearSearchSelection()
             win.weightProblem = ""
             win.showStatus("")
             win.revisionReport = win.controller.revisionReport()
