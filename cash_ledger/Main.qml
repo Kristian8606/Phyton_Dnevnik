@@ -19,8 +19,8 @@ ApplicationWindow {
     title: testMode ? qsTr("Дневник · Тестови дни") : qsTr("Дневник")
     width: Math.max(800, Math.min(1400, Screen.desktopAvailableWidth - 28))
     height: Math.max(540, Math.min(760, Screen.desktopAvailableHeight - 60))
-    minimumWidth: 760
-    minimumHeight: 520
+    minimumWidth: 680
+    minimumHeight: 480
     color: work
     onClosing: {
         if (pastEntryWindow.visible)
@@ -355,8 +355,8 @@ ApplicationWindow {
         width: implicitWidth
         implicitHeight: workspaceHeader.height
         padding: 0
-        leftPadding: 15
-        rightPadding: 15
+        leftPadding: win.width < 800 ? 8 : 15
+        rightPadding: leftPadding
         hoverEnabled: true
         contentItem: LedgerText {
             text: control.text
@@ -412,12 +412,16 @@ ApplicationWindow {
                 radius: 10
                 LedgerText { anchors.centerIn: parent; text: "≡"; color: win.accent; font.pixelSize: 17 }
             }
-            LedgerText { text: qsTr("Дневник"); font.pixelSize: 16; font.weight: Font.DemiBold }
-            LedgerText {
-                visible: win.testMode
-                text: qsTr("Тестова база")
-                color: win.accent
-                font.weight: Font.DemiBold
+            ColumnLayout {
+                spacing: 0
+                LedgerText { text: qsTr("Дневник"); font.pixelSize: 16; font.weight: Font.DemiBold }
+                LedgerText {
+                    visible: win.testMode
+                    text: qsTr("Тестова база")
+                    color: win.accent
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
             }
             TabBar {
                 id: navigationTabs
@@ -454,19 +458,48 @@ ApplicationWindow {
                 }
             }
             Item { Layout.fillWidth: true }
-            LedgerText {
-                objectName: "activeUserLabel"
-                visible: win.activeUsername.length > 0
-                text: win.activeUsername
-                color: win.muted
-                font.weight: Font.DemiBold
-                Layout.preferredWidth: Math.min(implicitWidth, 142)
-                Layout.minimumWidth: 0
-                elide: Text.ElideRight
-                Accessible.name: (win.controller && win.controller.isAdministrator ? qsTr("Администратор · ") : qsTr("Юзър · ")) + text
-                ToolTip.visible: userHover.hovered
-                ToolTip.text: Accessible.name
-                HoverHandler { id: userHover }
+            ColumnLayout {
+                id: workHistory
+                readonly property bool isToday: Boolean(win.controller?.isToday)
+                readonly property var workers: (isToday ? win.controller?.previousDayWorkers
+                                                         : win.controller?.dayWorkers) || []
+                visible: win.activeUsername.length > 0 || workers.length > 0
+                Layout.fillWidth: true
+                Layout.preferredWidth: Math.min(implicitWidth, 154)
+                Layout.maximumWidth: 154
+                Layout.minimumWidth: Math.min(implicitWidth, 96)
+                spacing: 1
+                LedgerText {
+                    objectName: "activeUserLabel"
+                    visible: win.activeUsername.length > 0
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: win.activeUsername
+                    color: win.muted
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    Accessible.name: (win.controller?.isAdministrator ? qsTr("Администратор · ") : qsTr("Юзър · ")) + text
+                    ToolTip.visible: userHover.hovered
+                    ToolTip.text: Accessible.name
+                    HoverHandler { id: userHover }
+                }
+                LedgerText {
+                    id: workersLabel
+                    objectName: "dayWorkersLabel"
+                    visible: workHistory.workers.length > 0
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: (workHistory.isToday ? qsTr("Вчера") : qsTr("Работили")) + " · " + workHistory.workers.join(", ")
+                    color: win.muted
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    Accessible.name: workHistory.isToday
+                        ? qsTr("Работили вчера") + " · " + workHistory.workers.join(", ") : text
+                    ToolTip.visible: workersHover.hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: Accessible.name
+                    HoverHandler { id: workersHover }
+                }
             }
             LedgerButton {
                 id: settingsButton
@@ -570,10 +603,10 @@ ApplicationWindow {
 
         Flickable {
             id: balanceScroll
-            Layout.preferredWidth: 214
+            Layout.preferredWidth: 184
             Layout.fillHeight: true
             contentWidth: width
-            contentHeight: balancePanel.implicitHeight + 30
+            contentHeight: balancePanel.implicitHeight + 24
             interactive: contentHeight > height
             flickableDirection: Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds
@@ -589,10 +622,10 @@ ApplicationWindow {
 
             ColumnLayout {
                 id: balancePanel
-                x: 15
-                y: 15
-                width: balanceScroll.width - 30
-                spacing: 9
+                x: 12
+                y: 12
+                width: balanceScroll.width - 24
+                spacing: 7
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -711,28 +744,6 @@ ApplicationWindow {
                     }
                 }
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    visible: win.controller.dayWorkers.length > 0
-                    LedgerText { text: qsTr("Работили"); color: win.balanceMuted; font.pixelSize: 11 }
-                    LedgerText {
-                        id: workersLabel
-                        objectName: "dayWorkersLabel"
-                        Layout.fillWidth: true
-                        text: win.controller.dayWorkers.join(", ")
-                        color: win.balanceInk
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        font.weight: Font.DemiBold
-                        HoverHandler { id: workersHover }
-                        ToolTip.visible: workersHover.hovered && truncated
-                        ToolTip.delay: 400
-                        ToolTip.text: workersLabel.text
-                    }
-                }
-
                 Rectangle {
                     objectName: "balanceCard"
                     Layout.fillWidth: true
@@ -786,7 +797,7 @@ ApplicationWindow {
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 29
+                        Layout.preferredHeight: 26
                         LedgerText { text: parent.modelData.label; color: win.balanceMuted; font.pixelSize: 12 }
                         Item { Layout.fillWidth: true }
                         LedgerText {
@@ -915,6 +926,8 @@ ApplicationWindow {
                                         horizontalAlignment: heading.modelData.number ? Text.AlignRight : Text.AlignLeft
                                         color: heading.modelData.side === "+" ? win.positive : (heading.modelData.side === "−" ? win.negative : win.ink)
                                         font.weight: Font.DemiBold
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 10
                                     }
                                     HoverHandler { id: headingHover }
                                     ToolTip.visible: headingHover.hovered
@@ -1505,7 +1518,7 @@ ApplicationWindow {
             LedgerText {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: qsTr("Операциите от периода ще се изчистят. Касата и обобщението ще се запазят, а автоматичният архив ще се обнови.")
+                text: qsTr("Операциите от периода ще се архивират преди изчистване. Касата и обобщението ще се запазят.")
             }
             LedgerText {
                 Layout.fillWidth: true

@@ -10,7 +10,6 @@ from itertools import zip_longest
 import os
 from pathlib import Path
 import re
-from shutil import copyfile
 import sqlite3
 from tempfile import TemporaryDirectory
 from typing import Mapping
@@ -893,33 +892,18 @@ class Ledger:
             if not current.operation_count:
                 raise ValidationError(localized("Няма операции за приключване."))
 
-            closed_at = datetime.now().astimezone()
             archive = self.automatic_archive_path()
             with TemporaryDirectory(prefix=".dnevnik-period-", dir=archive.parent) as staging:
                 snapshot = Path(staging) / "snapshot.sqlite3"
                 self.backup(snapshot)
-                with closing(sqlite3.connect(snapshot)) as copied, copied:
-                    _record_worker(copied, current.day, worker)
-                    self._record_closed_period(copied, current, closed_at)
+                with closing(sqlite3.connect(snapshot)) as copied:
                     if copied.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                         raise sqlite3.DatabaseError(localized("Копието на дневника не премина проверката."))
-
-                _record_worker(db, current.day, worker)
-                self._record_closed_period(db, current, closed_at)
-                previous = Path(staging) / "previous.sqlite3"
-                if archive.is_file():
-                    copyfile(archive, previous)
-                    previous.chmod(0o600)
-                # A failed archive replacement rolls back the live transaction.
+                # Publish the intact copy before changing the live period.
                 snapshot.replace(archive)
-                try:
-                    db.commit()
-                except BaseException:
-                    if previous.is_file():
-                        previous.replace(archive)
-                    else:
-                        archive.unlink(missing_ok=True)
-                    raise
+
+            _record_worker(db, current.day, worker)
+            self._record_closed_period(db, current, datetime.now().astimezone())
         return archive
 
     def cash_by_day(self, last_day: date) -> list[CashDay]:

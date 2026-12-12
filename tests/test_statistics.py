@@ -36,15 +36,19 @@ class StatisticsTests(unittest.TestCase):
 
             archive = ledger.close_revision(ledger.revision_snapshot(today))
             copied = Ledger(archive).revision_statistics(2026, today)
-            self.assertEqual([period.profit for period in copied.periods], [60000, 33000, 29000, 10000, 0])
-            self.assertEqual(copied.periods[0].start, date(2026, 6, 1))
-            self.assertIsNone(copied.forecast)
+            self.assertEqual(copied, result)
+            closed = ledger.revision_statistics(2026, today)
+            self.assertEqual([period.profit for period in closed.periods], [60000, 33000, 29000, 10000, 0])
+            self.assertEqual(closed.periods[0].start, date(2026, 6, 1))
+            self.assertIsNone(closed.forecast)
 
             ledger.save(today, {"contract": "6", "interest": "12", "principal": "10"})
             ledger.close_revision(ledger.revision_snapshot(today))
-            same_day = Ledger(archive).revision_statistics(2026, today).periods[-3:]
+            same_day = ledger.revision_statistics(2026, today).periods[-3:]
             self.assertEqual([(period.end, period.profit) for period in same_day],
                              [(today, 10000), (today, 1200), (today, 0)])
+            archived_active = Ledger(archive).revision_statistics(2026, today).periods[-1]
+            self.assertEqual((archived_active.end, archived_active.profit, archived_active.active), (today, 1200, True))
 
     def test_forecast_uses_the_previous_closing_day_at_month_and_year_boundaries(self):
         examples = (

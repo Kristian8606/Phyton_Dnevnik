@@ -631,10 +631,12 @@ class DesktopTests(unittest.TestCase):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:
             database = Path(temporary) / "ledger.sqlite3"
-            store = Ledger(database)
-            store.save(date.today(), {"income": "1225"})
+            archives = database.parent / "Архиви"
+            store = Ledger(database, archive_directory=archives)
+            today = date.today()
+            store.save(today, {"income": "1225 Захранване"})
             engine, controller = make_window(
-                database, session_enabled=True, active_username="operator",
+                database, session_enabled=True, active_username="operator", archive_directory=archives,
                 verify_admin=lambda username, password: (username, password) == ("admin", "test-secret")
             )
             window = engine.rootObjects()[0]
@@ -675,6 +677,19 @@ class DesktopTests(unittest.TestCase):
                 self.assertFalse(visual_item(root, "closeRevisionButton").property("enabled"))
                 click("operationsTab")
                 self.assertEqual(controller.summary["carried"], "1\u00a0225,00 €")
+
+                backup = store.automatic_archive_path()
+                before_close = Ledger(backup)
+                self.assertEqual([row["income"].note for row in before_close.day(today).rows], ["Захранване"])
+                self.assertEqual(before_close.revision_history(), [])
+                self.assertTrue(controller.saveDraft({"income": "30 Нов запис"})["ok"])
+                after_first_save = Ledger(backup)
+                saved_day = after_first_save.day(today)
+                self.assertEqual(saved_day.carried_cash, 122500)
+                self.assertEqual(saved_day.summary["cash"], 125500)
+                self.assertEqual([row["income"].note for row in saved_day.rows], ["Нов запис"])
+                self.assertEqual(after_first_save.revision_history(), store.revision_history())
+                self.assertEqual(list(archives.iterdir()), [backup])
             finally:
                 window.close()
 
@@ -1266,7 +1281,8 @@ class DesktopTests(unittest.TestCase):
             try:
                 root = window.contentItem()
                 app.processEvents()
-                self.assertEqual(visual_item(root, "dayWorkersLabel").property("text"), "Ива")
+                self.assertEqual(visual_item(root, "dayWorkersLabel").property("text"), "Вчера · Ани, Борис")
+                self.assertEqual(visual_item(root, "activeUserLabel").property("text"), "Ива")
                 self.assertFalse(store.day(previous).rows)
 
                 def click(name):
@@ -1288,6 +1304,50 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(people.property("text"), "Ани, Борис")
                 self.assertEqual(controller.dateIso, today.isoformat())
                 self.assertEqual(controller.summary["cash"], "150,00 €")
+            finally:
+                window.close()
+
+    def test_narrow_window_keeps_history_in_the_header_and_purchases_accessible(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        previous = today - timedelta(days=2)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "ledger.sqlite3"
+            store = Ledger(path)
+            store.record_worker(previous, "Ани")
+            store.record_worker(yesterday, "Борис")
+            store.save(today, {"buySilver": "123456789,12"})
+            engine, controller = make_window(
+                path, demo=True, session_enabled=True, active_username="Ива с по-дълго име",
+            )
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.resize(680, 480)
+                app.processEvents()
+                self.assertEqual((window.width(), window.height()), (680, 480))
+                self.assertEqual((window.minimumWidth(), window.minimumHeight()), (680, 480))
+                balance = visual_item(root, "balanceCard")
+                workers = visual_item(root, "dayWorkersLabel")
+                settings = visual_item(root, "settingsButton")
+                self.assertLess(balance.width(), 170)
+                self.assertLess(workers.mapToScene(QPointF()).y(), balance.mapToScene(QPointF()).y())
+                self.assertLessEqual(settings.mapToScene(QPointF(settings.width(), 0)).x(), window.width())
+                self.assertTrue(workers.isVisible())
+                self.assertGreaterEqual(workers.width(), 84)
+                self.assertEqual(workers.property("text"), "Вчера · Борис")
+                self.assertLess(controller.widths[-2], 77)
+                self.assertGreater(controller.widths[-1], controller.widths[-2])
+                silver_input = visual_item(root, "entry_buySilver")
+                silver_input.forceActiveFocus()
+                app.processEvents()
+                self.assertLessEqual(silver_input.mapToScene(QPointF(silver_input.width(), 0)).x(), window.width())
+
+                self.assertEqual(controller.goTo(previous.isoformat()), "")
+                self.assertEqual(workers.property("text"), "Работили · Ани")
+                self.assertLess(controller.widths[-1], 77)
+                self.assertEqual(visual_item(root, "activeUserLabel").property("text"), "Ива с по-дълго име")
             finally:
                 window.close()
 

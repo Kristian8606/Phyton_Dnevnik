@@ -65,16 +65,18 @@ class RevisionTests(unittest.TestCase):
             ledger = Ledger(path, archive_directory=archives)
             ledger.save(morning, {"income": "1225", "contract": "0404", "interest": "5", "principal": "0"})
             ledger.save(end, {"cost": "55"})
+            morning_before_close = ledger.day(morning)
+            end_before_close = ledger.day(end)
             report = ledger.revision_snapshot(end)
             self.assertEqual(report.operation_count, 3)
             backup = ledger.close_revision(report)
             self.assertTrue(backup.is_file())
             self.assertEqual(backup, archives / "Автоматичен архив.sqlite3")
             archived = Ledger(backup)
-            self.assertEqual(archived.day(morning).rows, [])
-            self.assertEqual(archived.day(end).rows, [])
-            self.assertEqual(archived.day(end).carried_cash, 117500)
-            self.assertEqual(archived.revision_history()[0].totals, report.totals)
+            self.assertEqual(archived.day(morning), morning_before_close)
+            self.assertEqual(archived.day(end), end_before_close)
+            self.assertEqual(archived.revision_history(), [])
+            self.assertEqual(archived.revision_snapshot(end), report)
             self.assertEqual(list(archives.iterdir()), [backup])
             self.assertEqual(ledger.day(end).rows, [])
             self.assertEqual(ledger.day(end).carried_cash, 117500)
@@ -93,9 +95,14 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(reopened.day(end).carried_cash, 120000)
             self.assertEqual(reopened.day(end + timedelta(days=1)).carried_cash, 120000)
             archived = Ledger(backup)
-            self.assertEqual(archived.day(end).rows, [])
-            self.assertEqual(archived.revision_history(), reopened.revision_history())
+            self.assertEqual(archived.day(end).rows[0]["income"].value, 2500)
+            self.assertEqual(archived.day(end).carried_cash, 117500)
+            self.assertEqual(archived.revision_history(), reopened.revision_history()[1:])
             self.assertEqual(list(archives.iterdir()), [backup])
+            restored = Ledger(root / "restored.sqlite3")
+            restored.restore(backup)
+            self.assertEqual(restored.day(end), archived.day(end))
+            self.assertEqual(restored.revision_snapshot(end), second)
 
     def test_automatic_backup_prefers_the_program_folder_and_falls_back_if_unavailable(self):
         end = date(2026, 11, 25)
@@ -140,6 +147,31 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(ledger.revision_history(), [])
             self.assertEqual(ledger.revision_snapshot(end), current)
 
+    def test_interrupted_close_leaves_the_latest_rows_in_the_automatic_archive(self):
+        end = date(2026, 11, 25)
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archives = root / "archives"
+            ledger = Ledger(root / "dnevnik.sqlite3", archive_directory=archives)
+            ledger.save(end, {"income": "100"})
+            archive = ledger.automatic_archive_path()
+            ledger.backup(archive)
+            ledger.save(end, {"cost": "20"})
+            current = ledger.revision_snapshot(end)
+            close = ledger._record_closed_period
+
+            def interrupted_close(db, snapshot, closed_at):
+                close(db, snapshot, closed_at)
+                raise OSError("interrupted revision")
+
+            with patch.object(ledger, "_record_closed_period", side_effect=interrupted_close):
+                with self.assertRaisesRegex(OSError, "interrupted revision"):
+                    ledger.close_revision(current)
+            self.assertEqual(ledger.revision_history(), [])
+            self.assertEqual(ledger.revision_snapshot(end), current)
+            self.assertEqual(Ledger(archive).revision_snapshot(end), current)
+            self.assertEqual(list(archives.iterdir()), [archive])
+
     def test_restore_old_archive_migrates_and_restores_modern_revision_history(self):
         end = date(2026, 11, 25)
         with TemporaryDirectory() as temporary:
@@ -155,7 +187,9 @@ class RevisionTests(unittest.TestCase):
                 db.execute("DROP TABLE revision_monthly_sales")
                 db.execute("DROP TABLE revisions")
                 db.execute("PRAGMA user_version = 1")
-            current_archive = ledger.close_revision(ledger.revision_snapshot(end))
+            ledger.close_revision(ledger.revision_snapshot(end))
+            current_archive = directory / "closed.sqlite3"
+            ledger.backup(current_archive)
             ledger.restore(old_archive)
             self.assertEqual(ledger.revision_history(), [])
             self.assertEqual(ledger.day(end).summary["cash"], 5000)
@@ -181,7 +215,7 @@ class RevisionTests(unittest.TestCase):
 
             archive = ledger.close_revision(ledger.revision_snapshot(next_day), worker="Ива")
             self.assertEqual(Ledger(archive).workers_between(day, next_day),
-                             {day.isoformat(): ["Ани"], next_day.isoformat(): ["Ива"]})
+                             {day.isoformat(): ["Ани"]})
             ledger.record_worker(next_day, "Борис")
             ledger.restore(old_archive)
             expected = {day.isoformat(): ["Ани"], next_day.isoformat(): ["Борис", "Ива"]}

@@ -32,8 +32,8 @@ COLUMNS = (
     ("cost", "Р.", "Разход", "−", 83),
     ("pledge", "Н-р Д.", "Номер на залог", "", 80),
     ("pledgeAmount", "С. З.", "Сума на залога", "−", 77),
-    ("buyGold", "К. З.", "Купено злато", "−", 77),
-    ("buySilver", "К. С.", "Купено сребро", "−", 77),
+    ("buyGold", "К. З.", "Купено злато", "−", 66),
+    ("buySilver", "К. С.", "Купено сребро", "−", 66),
 )
 FIELD_BLOCKS = {key: block for block, (fields, _) in BLOCKS.items() for key in fields}
 BLOCK_LABELS = {"contracts": "Договор или продажба", "cash_movements": "Приход / разход",
@@ -199,7 +199,10 @@ class LedgerWindow(QObject):
                          for key, amount in day.summary.items()}
         self._summary["carried"] = money(day.carried_cash)
         self._summary["outgoing"] = money(-day.summary["outgoing"])
-        self._day_workers = self._ledger.workers_between(self._day, self._day).get(self.dateIso, [])
+        previous_day = date.fromordinal(max(date.min.toordinal(), self._day.toordinal() - 1))
+        workers = self._ledger.workers_between(previous_day, self._day)
+        self._day_workers = workers.get(self.dateIso, [])
+        self._previous_day_workers = workers.get(previous_day.isoformat(), []) if previous_day < self._day else []
         self._rows.replace(display)
         self.changed.emit()
 
@@ -326,6 +329,10 @@ class LedgerWindow(QObject):
     def dayWorkers(self):
         return self._day_workers
 
+    @Property("QStringList", notify=changed)
+    def previousDayWorkers(self):
+        return self._previous_day_workers
+
     @Slot(int, int, result="QVariantMap")
     def calendarWorkers(self, year, month):
         try:
@@ -431,7 +438,7 @@ class LedgerWindow(QObject):
         self._revision_preview = None
         self._editing = None
         refresh_error = self._select(date.today())
-        message = localized("Ревизията е записана. Автоматичният архив е обновен.")
+        message = localized("Ревизията е записана. Автоматичният архив е обновен с копие отпреди изчистването.")
         return {"ok": True, "message": f"{message} {refresh_error}".strip()}
 
     @Slot(str, result="QVariantMap")
