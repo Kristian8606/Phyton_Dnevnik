@@ -604,6 +604,8 @@ ApplicationWindow {
         Flickable {
             id: balanceScroll
             Layout.preferredWidth: 184
+            Layout.minimumWidth: Layout.preferredWidth
+            Layout.maximumWidth: Layout.preferredWidth
             Layout.fillHeight: true
             contentWidth: width
             contentHeight: balancePanel.implicitHeight + 24

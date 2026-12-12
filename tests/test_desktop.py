@@ -1331,7 +1331,7 @@ class DesktopTests(unittest.TestCase):
                 balance = visual_item(root, "balanceCard")
                 workers = visual_item(root, "dayWorkersLabel")
                 settings = visual_item(root, "settingsButton")
-                self.assertLess(balance.width(), 170)
+                self.assertEqual(balance.width(), 160)
                 self.assertLess(workers.mapToScene(QPointF()).y(), balance.mapToScene(QPointF()).y())
                 self.assertLessEqual(settings.mapToScene(QPointF(settings.width(), 0)).x(), window.width())
                 self.assertTrue(workers.isVisible())
