@@ -233,7 +233,7 @@ class DesktopTests(unittest.TestCase):
             finally:
                 engine.rootObjects()[0].close()
 
-    def test_statistics_shows_profit_and_combined_metal_weights_at_the_same_time(self):
+    def test_statistics_shows_old_and_new_metal_weights_to_the_right_of_profit(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         today = date.today()
         with TemporaryDirectory() as temporary:
@@ -242,6 +242,7 @@ class DesktopTests(unittest.TestCase):
             ledger.save(today, {"marker": "1", "contract": "11", "interest": "40", "principal": "100", "gold": "5"})
             ledger.save(today, {"marker": "1", "contract": "13", "interest": "12", "principal": "50", "newGold": "2"})
             ledger.save(today, {"marker": "1", "contract": "14", "interest": "8", "principal": "20", "newSilver": "3,5"})
+            ledger.save(today, {"marker": "1", "contract": "16", "interest": "0", "principal": "25", "silver": "1,25"})
             ledger.save(today, {"marker": "1", "contract": "12", "interest": "18", "principal": "90"})
             ledger.save(today, {"contract": "15", "interest": "15", "principal": "50", "income": "200"})
             prior_year_end = date(today.year - 1, 12, 30)
@@ -266,12 +267,19 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(month["profit"]["total"], 9300)
                 self.assertEqual(month["profit"]["other"], 1800)
                 self.assertEqual(month["weight"]["totalGold"], 700)
-                self.assertEqual(month["weight"]["totalSilver"], 350)
+                self.assertEqual(month["weight"]["totalSilver"], 475)
                 self.assertIsNone(visual_item(root, "statisticsMeasure"))
-                for chart, weight_key in ((gold, "totalGold"), (silver, "totalSilver")):
-                    series = chart.property("series").toVariant()
-                    self.assertEqual(len(series), 3)
-                    self.assertEqual(series[2]["key"], weight_key)
+                for chart, keys, amounts in (
+                    (gold, ("gold", "newGold"), [4000, 1200, 500, 200]),
+                    (silver, ("silver", "newSilver"), [0, 800, 125, 350]),
+                ):
+                    bar_names = (*keys, *("weight_" + key for key in keys))
+                    bars = [visual_item(chart, "statisticsBar_0_" + name) for name in bar_names]
+                    self.assertTrue(all(bar is not None for bar in bars), bar_names)
+                    self.assertEqual([bar.property("amount") for bar in bars], amounts)
+                    positions = [bar.mapToScene(QPointF()).x() for bar in bars]
+                    self.assertEqual(positions, sorted(set(positions)))
+                    self.assertTrue(all(bar.isVisible() for bar in bars[2:]))
                     self.assertTrue(chart.property("hasSecondaryScale"))
                 self.assertFalse(overview.property("hasSecondaryScale"))
                 self.assertEqual(overview.property("series").toVariant()[1]["key"], "dailyAverage")
@@ -333,7 +341,7 @@ class DesktopTests(unittest.TestCase):
 
                 silver = visual_item(root, "statisticsSilver")
                 self.assertFalse(visual_item(silver, "statisticsBar_0_silver").isVisible())
-                self.assertTrue(visual_item(silver, "statisticsBar_0_totalSilver").isVisible())
+                self.assertTrue(visual_item(silver, "statisticsBar_0_weight_silver").isVisible())
                 electronics = visual_item(root, "statisticsElectronics")
                 self.assertEqual(visual_item(electronics, "statisticsBar_0_other").property("amount"), 1800)
                 scroll_bar = visual_item(root, "statisticsScrollBar")
@@ -374,8 +382,8 @@ class DesktopTests(unittest.TestCase):
                 gold = visual_item(root, "statisticsGold")
                 old_amount = visual_item(gold, "statisticsBar_0_gold")
                 new_amount = visual_item(gold, "statisticsBar_1_newGold")
-                first_weight = visual_item(gold, "statisticsBar_0_totalGold")
-                second_weight = visual_item(gold, "statisticsBar_1_totalGold")
+                first_weight = visual_item(gold, "statisticsBar_0_weight_gold")
+                second_weight = visual_item(gold, "statisticsBar_1_weight_newGold")
                 self.assertEqual(first_weight.property("maximum"), second_weight.property("maximum"))
                 self.assertGreater(first_weight.height(), 0)
                 self.assertAlmostEqual(second_weight.height() / first_weight.height(), 1.5)
@@ -383,7 +391,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertLessEqual(second_weight.height(), new_amount.height() * 0.8)
 
                 silver = visual_item(root, "statisticsSilver")
-                weight_without_profit = visual_item(silver, "statisticsBar_1_totalSilver")
+                weight_without_profit = visual_item(silver, "statisticsBar_1_weight_silver")
                 self.assertTrue(weight_without_profit.isVisible())
                 self.assertGreater(weight_without_profit.height(), 0)
             finally:

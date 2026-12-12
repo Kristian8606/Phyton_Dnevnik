@@ -23,7 +23,8 @@ Item {
     readonly property color oldSilver: dark ? "#8cb9e6" : "#537faa"
     readonly property color newSilver: dark ? "#bfd4eb" : "#a3b9d1"
     readonly property color electronics: dark ? "#8fcbba" : "#4b8a7b"
-    readonly property color totalWeight: dark ? "#c4abf5" : "#795caa"
+    readonly property color oldWeight: dark ? "#ac91e0" : "#795caa"
+    readonly property color newWeight: dark ? "#dcc9ff" : "#ae92d3"
     readonly property color dailyAverage: dark ? "#81cfc2" : "#3e897c"
     readonly property real extraPlotHeight: width >= 992 ? Math.min(160, Math.max(0, (scroll.availableHeight - 475) / 2)) : 0
 
@@ -236,7 +237,8 @@ Item {
                         series: [
                             {key: "gold", color: view.oldGold, label: qsTr("Старо")},
                             {key: "newGold", color: view.newGold, label: qsTr("Ново")},
-                            {key: "totalGold", measure: "weight", secondary: true, color: view.totalWeight, label: qsTr("Грамаж")}
+                            {key: "gold", measure: "weight", secondary: true, color: view.oldWeight, label: qsTr("Старо")},
+                            {key: "newGold", measure: "weight", secondary: true, color: view.newWeight, label: qsTr("Ново")}
                         ]
                         onPeriodChosen: index => view.selectedPeriod = index
                     }
@@ -255,7 +257,8 @@ Item {
                         series: [
                             {key: "silver", color: view.oldSilver, label: qsTr("Старо")},
                             {key: "newSilver", color: view.newSilver, label: qsTr("Ново")},
-                            {key: "totalSilver", measure: "weight", secondary: true, color: view.totalWeight, label: qsTr("Грамаж")}
+                            {key: "silver", measure: "weight", secondary: true, color: view.oldWeight, label: qsTr("Старо")},
+                            {key: "newSilver", measure: "weight", secondary: true, color: view.newWeight, label: qsTr("Ново")}
                         ]
                         onPeriodChosen: index => view.selectedPeriod = index
                     }

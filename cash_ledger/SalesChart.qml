@@ -216,33 +216,45 @@ Rectangle {
                         }
                         contentItem: Item {
                             Row {
+                                id: bars
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: plot.barBottomMargin
                                 spacing: 2
+                                readonly property real widthFraction: chart.hasSecondaryScale ? 0.88 : 0.62
+                                readonly property real columnWidth: Math.min(37, Math.max(2,
+                                    (periodButton.width * widthFraction - (chart.barSeries.length - 1) * spacing) / chart.barSeries.length))
                                 Repeater {
                                     model: chart.barSeries
-                                    Rectangle {
-                                        id: bar
+                                    Item {
+                                        id: slot
                                         required property var modelData
-                                        objectName: "statisticsBar_" + periodButton.index + "_" + modelData.key
-                                        readonly property real amount: chart.value(periodButton.modelData, modelData) || 0
-                                        readonly property real maximum: modelData.measure === "weight" ? chart.limits.secondary : chart.limits.primary
-                                        width: Math.min(37, Math.max(2, (periodButton.width * 0.62 - (chart.barSeries.length - 1) * 2) / chart.barSeries.length))
-                                        height: Math.max(0, (periodButton.height - plot.barBottomMargin - 4) * amount / maximum)
-                                        anchors.bottom: parent.bottom
-                                        visible: amount > 0
-                                        radius: Math.min(width / 2, 4)
-                                        color: modelData.color
+                                        readonly property bool weight: modelData.measure === "weight"
+                                        width: bars.columnWidth
+                                        height: Math.max(0, periodButton.height - plot.barBottomMargin - 4)
 
                                         Rectangle {
-                                            objectName: "statisticsSmallBarMarker"
-                                            anchors.bottom: bar.bottom
-                                            width: bar.width
-                                            height: 2
-                                            radius: 1
-                                            visible: bar.amount > 0 && bar.height < height
-                                            color: bar.color
+                                            id: bar
+                                            objectName: "statisticsBar_" + periodButton.index + "_"
+                                                + (slot.weight ? "weight_" : "") + slot.modelData.key
+                                            readonly property real amount: chart.value(periodButton.modelData, slot.modelData) || 0
+                                            readonly property real maximum: slot.weight ? chart.limits.secondary : chart.limits.primary
+                                            anchors.bottom: parent.bottom
+                                            width: parent.width
+                                            height: parent.height * amount / maximum
+                                            visible: amount > 0
+                                            radius: Math.min(width / 2, 4)
+                                            color: slot.modelData.color
+
+                                            Rectangle {
+                                                objectName: "statisticsSmallBarMarker"
+                                                anchors.bottom: bar.bottom
+                                                width: bar.width
+                                                height: 2
+                                                radius: 1
+                                                visible: bar.amount > 0 && bar.height < height
+                                                color: bar.color
+                                            }
                                         }
                                     }
                                 }
@@ -380,10 +392,12 @@ Rectangle {
             }
         }
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
             Layout.minimumHeight: 18
-            spacing: 10
+            columns: chart.hasSecondaryScale && width < 525 ? 2 : Math.max(2, chart.series.length)
+            columnSpacing: 10
+            rowSpacing: 4
             Repeater {
                 model: chart.series
                 RowLayout {
