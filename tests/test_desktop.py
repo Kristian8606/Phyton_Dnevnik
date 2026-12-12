@@ -1333,7 +1333,11 @@ class DesktopTests(unittest.TestCase):
                 settings = visual_item(root, "settingsButton")
                 self.assertEqual(balance.width(), 160)
                 self.assertLess(workers.mapToScene(QPointF()).y(), balance.mapToScene(QPointF()).y())
-                self.assertLessEqual(settings.mapToScene(QPointF(settings.width(), 0)).x(), window.width())
+                right_edge = settings.mapToScene(QPointF(settings.width(), 0)).x()
+                self.assertLessEqual(right_edge, window.width())
+                tabs = visual_item(root, "navigationTabs")
+                self.assertLessEqual(tabs.mapToScene(QPointF(tabs.width(), 0)).x(),
+                                     workers.mapToScene(QPointF()).x())
                 self.assertTrue(workers.isVisible())
                 self.assertGreaterEqual(workers.width(), 84)
                 self.assertEqual(workers.property("text"), "Вчера · Борис")

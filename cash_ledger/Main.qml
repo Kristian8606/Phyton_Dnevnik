@@ -352,7 +352,7 @@ ApplicationWindow {
 
     component LedgerTab: TabButton {
         id: control
-        width: implicitWidth
+        width: Math.min(implicitWidth, navigationTabs.availableWidth / Math.max(1, navigationTabs.count))
         implicitHeight: workspaceHeader.height
         padding: 0
         leftPadding: win.width < 800 ? 8 : 15
@@ -361,6 +361,7 @@ ApplicationWindow {
         contentItem: LedgerText {
             text: control.text
             horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
             font.weight: Font.DemiBold
             color: control.checked ? win.accent : (control.hovered ? win.ink : win.muted)
         }
@@ -398,12 +399,16 @@ ApplicationWindow {
 
     header: Rectangle {
         id: workspaceHeader
+        width: win.width
         height: 54
         color: win.paper
         RowLayout {
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: headerActions.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.leftMargin: 16
-            anchors.rightMargin: 16
+            anchors.rightMargin: 9
             spacing: 9
             Rectangle {
                 implicitWidth: 28
@@ -426,7 +431,10 @@ ApplicationWindow {
             TabBar {
                 id: navigationTabs
                 objectName: "navigationTabs"
+                Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
                 Layout.leftMargin: 8
                 padding: 0
                 spacing: 0
@@ -457,14 +465,19 @@ ApplicationWindow {
                     text: qsTr("Статистика")
                 }
             }
-            Item { Layout.fillWidth: true }
+        }
+        RowLayout {
+            id: headerActions
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 9
             ColumnLayout {
                 id: workHistory
                 readonly property bool isToday: Boolean(win.controller?.isToday)
                 readonly property var workers: (isToday ? win.controller?.previousDayWorkers
                                                          : win.controller?.dayWorkers) || []
                 visible: win.activeUsername.length > 0 || workers.length > 0
-                Layout.fillWidth: true
                 Layout.preferredWidth: Math.min(implicitWidth, 154)
                 Layout.maximumWidth: 154
                 Layout.minimumWidth: Math.min(implicitWidth, 96)
@@ -597,7 +610,9 @@ ApplicationWindow {
     }
 
     RowLayout {
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: win.width
         visible: navigationTabs.currentIndex === 0
         spacing: 0
 
@@ -859,6 +874,7 @@ ApplicationWindow {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 0
             Layout.margins: 16
             Layout.topMargin: 10
             spacing: 10
