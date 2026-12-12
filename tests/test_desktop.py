@@ -616,6 +616,45 @@ class DesktopTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_sidebar_shows_only_marked_sales_interest_below_interest_for_the_selected_day(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "dnevnik.sqlite3"
+            ledger = Ledger(database)
+            for number, interest, principal, weight in (
+                ("11", "40", "100", {"gold": "5"}),
+                ("12", "0", "50", {"newGold": "2"}),
+                ("13", "10", "30", {"silver": "3"}),
+                ("14", "5", "25", {"newSilver": "3,5"}),
+                ("15", "15", "55", {}),
+                ("16", "0", "0", {"silver": "2"}),
+            ):
+                ledger.save(today, {"contract": number, "marker": "1", "interest": interest,
+                                    "principal": principal, **weight})
+            ledger.save(today, {"contract": "17", "interest": "20", "principal": "300", "income": "1000"})
+            ledger.save(yesterday, {"contract": "18", "marker": "-", "interest": "4", "principal": "10"})
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                app.processEvents()
+                sales = visual_item(root, "summaryValue_saleInterest")
+                interest = visual_item(root, "summaryValue_interest")
+                self.assertIsNotNone(sales)
+                self.assertTrue(sales.isVisible())
+                self.assertGreater(sales.mapToScene(QPointF()).y(), interest.mapToScene(QPointF()).y())
+                self.assertEqual(sales.property("text"), "70,00 €")
+                self.assertEqual(interest.property("text"), "20,00 €")
+                self.assertEqual(controller.summary["cash"], "1\u00a0664,00 €")
+                self.assertEqual(controller.goTo(yesterday.isoformat()), "")
+                self.assertEqual(sales.property("text"), "4,00 €")
+                self.assertEqual(controller.goTo((yesterday - timedelta(days=1)).isoformat()), "")
+                self.assertEqual(sales.property("text"), "0,00 €")
+            finally:
+                window.close()
+
     def test_save_remains_below_the_table_without_the_cash_summary(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:
@@ -963,6 +1002,8 @@ class DesktopTests(unittest.TestCase):
             store.save(today, {"marker": "1", "contract": "00041", "interest": "40",
                                "principal": "100", "gold": "5 Пръстен"})
             store.save(today, {"contract": "00042", "interest": "5", "principal": "20"})
+            store.save(today, {"marker": "1", "contract": "00043", "interest": "40",
+                               "principal": "500000", "newGold": "5"})
             engine, controller = make_window(database)
             window = engine.rootObjects()[0]
             try:
@@ -971,16 +1012,30 @@ class DesktopTests(unittest.TestCase):
                 app.processEvents()
                 sale = visual_item(root, "saved_0_gold")
                 plain = visual_item(root, "saved_1_contract")
+                sale_without_note = visual_item(root, "saved_2_newGold")
                 self.assertIsNotNone(sale)
                 self.assertIsNotNone(plain)
                 self.assertLessEqual(plain.height(), 25)
-                self.assertLessEqual(sale.height(), 54)
+                self.assertIsNotNone(sale_without_note)
+                self.assertEqual(sale_without_note.height(), plain.height())
+                self.assertGreater(sale.height(), plain.height())
                 self.assertLessEqual(sale.mapToScene(QPointF()).y(), 120)
-                details = sale.childItems()[-1]
-                self.assertEqual([line.property("text") for line in details.childItems() if line.isVisible()],
-                                 ["5,00", "28,00 €/г", "Пръстен"])
-                self.assertGreaterEqual(details.y(), 1)
-                self.assertLessEqual(details.y() + details.height(), sale.height() - 1)
+                for cell, expected_price in ((sale, "28,00 €/г"), (sale_without_note, "100\u00a0008,00 €/г")):
+                    details = cell.childItems()[-1]
+                    line, note = details.childItems()
+                    grams, price = line.childItems()
+                    self.assertEqual(grams.property("text"), "5,00")
+                    self.assertEqual(price.property("text"), expected_price)
+                    self.assertTrue(price.isVisible())
+                    self.assertGreaterEqual(price.x(), grams.x() + grams.width())
+                    self.assertGreaterEqual(line.x(), 0)
+                    self.assertLessEqual(line.x() + line.width(), details.width())
+                    self.assertEqual(note.isVisible(), cell is sale)
+                    if note.isVisible():
+                        self.assertEqual(note.property("text"), "Пръстен")
+                        self.assertGreaterEqual(note.y(), line.y() + line.height())
+                    self.assertGreaterEqual(details.y(), 1)
+                    self.assertLessEqual(details.y() + details.height(), cell.height() - 1)
             finally:
                 window.close()
 

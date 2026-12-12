@@ -28,7 +28,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(
             view.summary,
             {"cash": 112800, "profit": 3500, "interest": 1500, "redemption": 8000,
-             "pledges": 7000, "incoming": 24500, "outgoing": 11700, "net": 12800},
+             "saleInterest": 2000, "pledges": 7000, "incoming": 24500, "outgoing": 11700, "net": 12800},
         )
         self.assertEqual(len(view.rows), 2)
         self.assertEqual(view.rows[0]["pledge"].value, "090")

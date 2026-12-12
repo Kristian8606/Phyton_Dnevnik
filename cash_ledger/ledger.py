@@ -471,12 +471,17 @@ def _table_rows(records):
 def _operation_totals(rows):
     totals = {key: sum(row[key].value for row in rows if key in row) for key in MONETARY}
     unmarked = [row for row in rows if "marker" in row and not row["marker"].value]
+    sale_interest = sum(
+        row["interest"].value
+        for row in rows if "marker" in row and row["marker"].value == SALE
+    )
     incoming = totals["interest"] + totals["principal"] + totals["income"]
     outgoing = totals["cost"] + totals["pledgeAmount"] + totals["buyGold"] + totals["buySilver"]
     return {
         "profit": totals["interest"],
         "interest": sum(row["interest"].value for row in unmarked),
         "redemption": sum(row["principal"].value for row in unmarked),
+        "saleInterest": sale_interest,
         "pledges": totals["pledgeAmount"],
         "incoming": incoming,
         "outgoing": outgoing,

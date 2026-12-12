@@ -754,7 +754,8 @@ ApplicationWindow {
                 Repeater {
                     model: [
                         {label: qsTr("Печалба"), key: "profit"}, {label: qsTr("Откуп"), key: "redemption"},
-                        {label: qsTr("Залози"), key: "pledges"}, {label: qsTr("Лихви"), key: "interest"}
+                        {label: qsTr("Залози"), key: "pledges"}, {label: qsTr("Лихви"), key: "interest"},
+                        {label: qsTr("Продажби"), key: "saleInterest"}
                     ]
                     delegate: RowLayout {
                         required property var modelData
@@ -763,6 +764,7 @@ ApplicationWindow {
                         LedgerText { text: parent.modelData.label; color: win.balanceMuted; font.pixelSize: 12 }
                         Item { Layout.fillWidth: true }
                         LedgerText {
+                            objectName: "summaryValue_" + parent.modelData.key
                             Layout.fillWidth: true
                             text: win.controller.summary[parent.modelData.key]
                             color: win.balanceInk
@@ -903,12 +905,8 @@ ApplicationWindow {
 
                                 Row {
                                     id: operationRow
-                                    height: cells.reduce((tallest, cell, index) => {
-                                        const metrics = win.controller.columns[index].weight ? weightFont : valueFont
-                                        const main = cell.text ? Math.ceil(metrics.height) : 0
-                                        const details = Number(Boolean(cell.price)) + Number(Boolean(cell.note))
-                                        return Math.max(tallest, main + details * Math.ceil(detailFont.height))
-                                    }, Math.ceil(valueFont.height)) + 4
+                                    height: Math.ceil(Math.max(valueFont.height + 4, weightFont.height + 2))
+                                        + (cells.some(cell => Boolean(cell.note)) ? Math.ceil(detailFont.height) : 0)
                                     Repeater {
                                         model: win.controller.columns
                                         delegate: ColumnCell {
@@ -946,29 +944,31 @@ ApplicationWindow {
                                                 anchors.left: parent.left
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                anchors.verticalCenterOffset: -0.5
                                                 anchors.leftMargin: 8
                                                 anchors.rightMargin: 8
-                                                LedgerText {
-                                                    width: parent.width
-                                                    text: bodyCell.value.text
-                                                    visible: text !== ""
-                                                    horizontalAlignment: bodyCell.modelData.number ? Text.AlignRight : Text.AlignLeft
-                                                    font: bodyCell.modelData.weight ? weightFont.font : valueFont.font
+                                                Row {
                                                     height: Math.ceil(bodyCell.modelData.weight ? weightFont.height : valueFont.height)
-                                                }
-                                                LedgerText {
-                                                    width: parent.width
-                                                    height: Math.ceil(detailFont.height)
-                                                    visible: text !== ""
-                                                    text: bodyCell.value.price
-                                                    color: win.priceColor
-                                                    font: detailFont.font
-                                                    horizontalAlignment: Text.AlignRight
-                                                    HoverHandler { id: priceHover }
-                                                    ToolTip.visible: priceHover.hovered
-                                                    ToolTip.delay: 400
-                                                    ToolTip.text: bodyCell.value.calculation
+                                                    visible: bodyCell.value.text !== ""
+                                                    x: bodyCell.modelData.number ? parent.width - width : 0
+                                                    spacing: 8
+                                                    LedgerText {
+                                                        id: cellValue
+                                                        height: parent.height
+                                                        text: bodyCell.value.text
+                                                        font: bodyCell.modelData.weight ? weightFont.font : valueFont.font
+                                                    }
+                                                    LedgerText {
+                                                        anchors.baseline: cellValue.baseline
+                                                        height: Math.ceil(detailFont.height)
+                                                        visible: text !== ""
+                                                        text: bodyCell.value.price
+                                                        color: win.priceColor
+                                                        font: detailFont.font
+                                                        HoverHandler { id: priceHover }
+                                                        ToolTip.visible: priceHover.hovered
+                                                        ToolTip.delay: 400
+                                                        ToolTip.text: bodyCell.value.calculation
+                                                    }
                                                 }
                                                 Button {
                                                     id: noteButton

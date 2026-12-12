@@ -190,9 +190,10 @@ class LedgerWindow(QObject):
         for row in display:
             for index, cell in enumerate(row):
                 value_metrics = weight_metrics if QML_COLUMNS[index]["weight"] else text_metrics
-                self._widths[index] = max(self._widths[index],
-                                          value_metrics.horizontalAdvance(cell["text"]) + 20,
-                                          price_metrics.horizontalAdvance(cell["price"]) + 20)
+                width = value_metrics.horizontalAdvance(cell["text"]) + 20
+                if cell["price"]:
+                    width += 8 + price_metrics.horizontalAdvance(cell["price"])
+                self._widths[index] = max(self._widths[index], width)
         self._summary = {key: money(amount, key in ("incoming", "net"))
                          for key, amount in day.summary.items()}
         self._summary["carried"] = money(day.carried_cash)
