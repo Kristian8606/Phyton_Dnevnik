@@ -157,20 +157,6 @@ ColumnLayout {
                 }
                 Label {
                     Layout.leftMargin: 9
-                    Layout.topMargin: 5
-                    Layout.bottomMargin: 3
-                    visible: Boolean(view.report.ok)
-                    text: qsTr("Текущ период")
-                    color: view.tones.ink
-                    font.weight: Font.DemiBold
-                }
-                RevisionRow {
-                    visible: Boolean(view.report.ok)
-                    current: true
-                    values: view.report.row || ({})
-                }
-                Label {
-                    Layout.leftMargin: 9
                     Layout.topMargin: 7
                     Layout.bottomMargin: 3
                     visible: Boolean(view.report.history && view.report.history.length)
@@ -188,6 +174,22 @@ ColumnLayout {
                     delegate: RevisionRow {
                         required property var modelData
                         values: modelData
+                    }
+                    footer: Column {
+                        visible: Boolean(view.report.ok)
+                        Label {
+                            leftPadding: 9
+                            topPadding: 5
+                            bottomPadding: 3
+                            text: qsTr("Текущ период")
+                            color: view.tones.ink
+                            font.weight: Font.DemiBold
+                        }
+                        RevisionRow {
+                            visible: parent.visible
+                            current: true
+                            values: view.report.row || ({})
+                        }
                     }
                     ScrollBar.vertical: ScrollBar {}
                 }

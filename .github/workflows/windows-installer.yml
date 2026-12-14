@@ -31,6 +31,9 @@ jobs:
           $env:QT_QPA_FONTDIR = Join-Path $env:WINDIR 'Fonts'
           "QT_QPA_FONTDIR=$env:QT_QPA_FONTDIR" >> $env:GITHUB_ENV
           python -m unittest discover -s tests
+      - name: Test Windows data removal
+        shell: powershell
+        run: .\tests\check_windows_uninstall.ps1
       - name: Build Windows installer
         shell: pwsh
         run: |
@@ -66,6 +69,8 @@ jobs:
               throw "Packaged application failed its startup check. Exit code $($app.ExitCode)."
             }
           }
+          InstallAndCheck
+          if (Test-Path -LiteralPath $backupFile) { throw 'A clean install created an archive without a database.' }
           python -c "from cash_ledger.data_location import LEGACY_DIRECTORY_NAME; from cash_ledger.ledger import Ledger; from datetime import date; from pathlib import Path; import sys; Ledger(Path(sys.argv[1]) / LEGACY_DIRECTORY_NAME / 'cash-ledger.sqlite3').save(date.today(), {'income': '137'})" $env:LOCALAPPDATA
           if ($LASTEXITCODE -ne 0) { throw 'Could not seed the legacy test database.' }
           InstallAndCheck
@@ -114,6 +119,17 @@ jobs:
           }
           finally {
             Move-Item -LiteralPath $savedDb -Destination $sqliteFile -Force
+          }
+          $databaseHash = (Get-FileHash -LiteralPath $sqliteFile).Hash
+          $uninstaller = Get-ChildItem -LiteralPath $targetDir -Filter 'unins*.exe' | Select-Object -First 1
+          if (!$uninstaller) { throw 'Uninstaller file missing.' }
+          $uninstall = Start-Process -FilePath $uninstaller.FullName -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $appPath)) {
+            throw 'Silent uninstall did not remove the application.'
+          }
+          if ((Get-FileHash -LiteralPath $sqliteFile).Hash -ne $databaseHash -or
+              (Get-FileHash -LiteralPath $backupFile).Hash -ne $archiveHash) {
+            throw 'Silent uninstall did not preserve the database and archive.'
           }
       - uses: actions/upload-artifact@v6
         with:

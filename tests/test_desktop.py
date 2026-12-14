@@ -651,7 +651,10 @@ class DesktopTests(unittest.TestCase):
                 self.assertLessEqual(current.height(), 24)
                 history = visual_item(root, "closedRevisionList")
                 self.assertEqual(history.property("count"), 2)
-                self.assertEqual(history.property("contentHeight"), 2 * current.height())
+                last_closed_bottom = history.mapToScene(QPointF(0, 2 * current.height())).y()
+                gap = current.mapToScene(QPointF()).y() - last_closed_bottom
+                self.assertGreaterEqual(gap, 0)
+                self.assertLess(gap, 35)
             finally:
                 window.close()
 

@@ -35,6 +35,72 @@ Filename: "{app}\Dnevnik.exe"; Description: "Отвори Дневник"; Flags
 Filename: "{app}\Dnevnik.exe"; Flags: nowait skipifnotsilent; Check: IsDnevnikUpdate
 
 [Code]
+var
+  PurgeLocalData: Boolean;
+
+#include "..\build\uninstall-data.iss"
+
+function InitializeUninstall: Boolean;
+var
+  Choice: Integer;
+begin
+  Result := True;
+  if UninstallSilent then
+    Exit;
+
+  Choice := TaskDialogMsgBox('Данни на Дневник',
+    'Изтриването премахва базите, профилите, настройките и архивите в стандартните папки на Дневник за всички локални профили в Windows. Данните не могат да се възстановят.',
+    mbConfirmation, MB_YESNOCANCEL,
+    ['Изтрий всички данни на Дневник', 'Запази данните', 'Отказ'], IDYES);
+  PurgeLocalData := Choice = IDYES;
+  Result := PurgeLocalData or (Choice = IDNO);
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  PowerShell, PayloadPath, ArgumentPath, Arguments: String;
+  Index, Status: Integer;
+begin
+  if (Step <> usUninstall) or not PurgeLocalData then
+    Exit;
+
+  PowerShell := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  PayloadPath := ExpandConstant('{tmp}\Dnevnik-uninstall-data.txt');
+  if not SaveStringToFile(PayloadPath, UninstallDataPayload, False) then
+    RaiseException('Не можа да се подготви изтриването на данните на Дневник.');
+  try
+    ArgumentPath := IntToStr(Ord(PayloadPath[1]));
+    for Index := 2 to Length(PayloadPath) do
+      ArgumentPath := ArgumentPath + ',' + IntToStr(Ord(PayloadPath[Index]));
+    { Verify and execute the same bytes. The temporary file is writable by the original user. }
+    Arguments := '-NoLogo -NoProfile -NonInteractive -Command "' +
+      '$ErrorActionPreference=''Stop'';' +
+      '$env:PSModulePath=$PSHOME+''\Modules'';' +
+      '$path=-join [char[]]@(' + ArgumentPath + ');' +
+      '$data=[Convert]::FromBase64String([IO.File]::ReadAllText($path));' +
+      '$digest=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($data));' +
+      'if($digest.Replace(''-'','''') -ne ''' + UninstallDataDigest + '''){exit 5};' +
+      '& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString($data)));exit $LASTEXITCODE"';
+    if not ShellExec('runas', PowerShell, Arguments,
+      ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Status) then begin
+      Log('Could not start Dnevnik data removal: ' + IntToStr(Status));
+      MsgBox('Деинсталирането е спряно. Нужно е администраторско потвърждение за изтриване на данните.', mbInformation, MB_OK);
+      Abort;
+    end;
+  finally
+    DeleteFile(PayloadPath);
+  end;
+  if Status = 0 then
+    Exit;
+
+  Log('Dnevnik data removal did not finish: ' + IntToStr(Status));
+  if Status = 3 then
+    MsgBox('Затвори Дневник във всички Windows профили и опитай отново.', mbError, MB_OK)
+  else
+    MsgBox('Изтриването на данните не завърши. Провери достъпа до папките на Дневник и опитай отново.', mbError, MB_OK);
+  Abort;
+end;
+
 function OpenProcess(Access: DWORD; InheritHandle: BOOL; ProcessId: DWORD): THandle;
   external 'OpenProcess@kernel32.dll stdcall setuponly';
 function WaitForSingleObject(ProcessHandle: THandle; Milliseconds: DWORD): DWORD;
