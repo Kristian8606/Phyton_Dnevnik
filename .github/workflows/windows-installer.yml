@@ -3,6 +3,7 @@ name: Windows installer
 on:
   workflow_dispatch:
   push:
+    branches: ["codex/test-two-archives"]
     tags: ["v*"]
 
 permissions:
@@ -83,6 +84,7 @@ jobs:
           .\tests\check_windows_uninstall.ps1 -InstalledApplication $targetDir
           UninstallAndCheck
           if (Test-Path -LiteralPath $targetDir) { throw 'Uninstall left the empty pre-existing application directory.' }
+          Write-Host 'Both SQLite archives, their archive folder and the installation directory were removed.'
           python -c "from cash_ledger.data_location import LEGACY_DIRECTORY_NAME; from cash_ledger.ledger import Ledger; from datetime import date; from pathlib import Path; import sys; Ledger(Path(sys.argv[1]) / LEGACY_DIRECTORY_NAME / 'cash-ledger.sqlite3').save(date.today(), {'income': '137'})" $env:LOCALAPPDATA
           if ($LASTEXITCODE -ne 0) { throw 'Could not seed the legacy test database.' }
           InstallAndCheck

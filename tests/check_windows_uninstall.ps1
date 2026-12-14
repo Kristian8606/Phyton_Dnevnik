@@ -5,7 +5,14 @@ $ErrorActionPreference = 'Stop'
 if ($InstalledApplication) {
     $archive = Join-Path $InstalledApplication 'Архиви'
     New-Item -ItemType Directory -Path $archive | Out-Null
-    Set-Content -LiteralPath (Join-Path $archive 'Автоматичен архив.sqlite3') -Value 'test archive'
+    $automaticArchive = Join-Path $archive 'Автоматичен архив.sqlite3'
+    $restoreArchive = Join-Path $archive 'dnevnik-before-restore-20261214-000000-000000.sqlite3'
+    python -c "import sys; from datetime import date; from pathlib import Path; from cash_ledger.ledger import Ledger; Ledger(Path(sys.argv[1])).save(date.today(), {'income': '42'})" $automaticArchive
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the SQLite archive fixture.' }
+    Copy-Item -LiteralPath $automaticArchive -Destination $restoreArchive
+    if (@(Get-ChildItem -LiteralPath $archive -File).Count -ne 2) {
+        throw 'Expected exactly two SQLite files in the archive directory.'
+    }
 
     $build = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\build\uninstall-data.iss') -Raw
     $fields = [regex]::Matches($build, "'([A-Za-z0-9/+=]+)'")
@@ -84,6 +91,28 @@ try {
     Remove-DnevnikInstallationArchive -Directory $customInstall
     if ((Test-Path -LiteralPath $customArchive) -or -not (Test-Path -LiteralPath $marker)) {
         throw 'Only the archive folder should be removed from a custom installation.'
+    }
+
+    $readOnlyInstall = Join-Path $root 'Read-only archive'
+    $readOnlyArchive = Join-Path $readOnlyInstall 'Архиви'
+    New-Item -ItemType Directory -Path $readOnlyArchive -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $readOnlyArchive 'automatic.sqlite3') -Value 'test'
+    $readOnlyFile = Join-Path $readOnlyArchive 'before-restore.sqlite3'
+    Set-Content -LiteralPath $readOnlyFile -Value 'test'
+    (Get-Item -LiteralPath $readOnlyFile).IsReadOnly = $true
+    try {
+        Remove-DnevnikInstallationArchive -Directory $readOnlyInstall
+        if (Test-Path -LiteralPath $readOnlyArchive) {
+            throw 'The removal reported success but the archive directory remains.'
+        }
+        Write-Host 'Read-only archive probe: removed both files and the archive folder.'
+    } catch {
+        if (-not (Test-Path -LiteralPath $readOnlyFile)) { throw }
+        Write-Host "Read-only archive probe: reproduced a remaining archive file. $($_.Exception)"
+    } finally {
+        if (Test-Path -LiteralPath $readOnlyFile) {
+            (Get-Item -LiteralPath $readOnlyFile).IsReadOnly = $false
+        }
     }
 
     New-Item -ItemType Junction -Path $one -Target $outside | Out-Null
