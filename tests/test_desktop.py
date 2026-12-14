@@ -627,6 +627,34 @@ class DesktopTests(unittest.TestCase):
             finally:
                 window.close()
 
+    def test_revision_history_lists_compact_rows_from_oldest_to_newest(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "dnevnik.sqlite3"
+            store = Ledger(database)
+            for offset, income in ((2, "100"), (1, "25")):
+                day = today - timedelta(days=offset)
+                store.save(day, {"income": income})
+                store.close_revision(store.revision_snapshot(day))
+            store.save(today, {"income": "10"})
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                window.findChild(QObject, "navigationTabs").setProperty("currentIndex", 1)
+                QTest.qWait(40)
+                report = window.property("revisionReport")
+                self.assertEqual([row["closing"] for row in report["history"]], ["100,00", "125,00"])
+                current = visual_item(root, "revision_closing")
+                self.assertEqual(current.property("value"), "135,00")
+                self.assertLessEqual(current.height(), 24)
+                history = visual_item(root, "closedRevisionList")
+                self.assertEqual(history.property("count"), 2)
+                self.assertEqual(history.property("contentHeight"), 2 * current.height())
+            finally:
+                window.close()
+
     def test_administrator_authorizes_a_new_period_for_the_signed_in_operator(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:
@@ -957,6 +985,9 @@ class DesktopTests(unittest.TestCase):
                     app.processEvents()
 
                 self.assertEqual(controller.goTo("2024-09-30"), "")
+                date_label = item("selectedDateLabel")
+                self.assertEqual(date_label.property("text"), "30.09.2024")
+                self.assertGreaterEqual(date_label.width(), date_label.implicitWidth())
                 balance = item("balanceCard")
                 balance_top = balance.mapToScene(QPointF())
                 for name in ("findNumberButton", "datePickerButton"):
@@ -991,7 +1022,7 @@ class DesktopTests(unittest.TestCase):
                 if engine.rootObjects():
                     engine.rootObjects()[0].close()
 
-    def test_demo_calendar_opens_selected_day_and_shows_carried_cash(self):
+    def test_demo_calendar_opens_selected_day_with_the_correct_cash(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:
             database = Path(temporary) / "test-days.sqlite3"
@@ -1002,8 +1033,8 @@ class DesktopTests(unittest.TestCase):
                 window: QQuickWindow = engine.rootObjects()[0]
                 app.processEvents()
                 self.assertIn("Тестови дни", window.title())
-                carried = visual_item(window.contentItem(), "carriedCash")
-                self.assertEqual(carried.property("text"), "1\u00a0227,00 €")
+                self.assertIsNone(visual_item(window.contentItem(), "carriedCash"))
+                self.assertEqual(controller.summary["carried"], "1\u00a0227,00 €")
 
                 def click(item):
                     self.assertIsNotNone(item)
@@ -1018,7 +1049,7 @@ class DesktopTests(unittest.TestCase):
                     click(visual_item(root, "calendarPreviousMonth"))
                 click(visual_item(root, "calendar_day_" + selected.isoformat()))
                 self.assertEqual(controller.dateIso, selected.isoformat())
-                self.assertEqual(carried.property("text"), "1\u00a0115,00 €")
+                self.assertEqual(controller.summary["carried"], "1\u00a0115,00 €")
                 self.assertEqual(controller.summary["cash"], "1\u00a0185,00 €")
             finally:
                 if engine.rootObjects():
@@ -1080,16 +1111,30 @@ class DesktopTests(unittest.TestCase):
                                "principal": "100", "gold": "5 Пръстен"})
             store.save(today, {"contract": "00042", "interest": "5", "principal": "20"})
             store.save(today, {"marker": "1", "contract": "00043", "interest": "40",
-                               "principal": "500000", "newGold": "5"})
+                               "principal": "165", "newGold": "3,20"})
+            store.save(today, {"marker": "1", "contract": "00044", "interest": "40",
+                               "principal": "100", "silver": "16,50"})
+            store.save(today, {"marker": "1", "contract": "00045", "interest": "40",
+                               "principal": "100", "newSilver": "12,40"})
             engine, controller = make_window(database)
             window = engine.rootObjects()[0]
             try:
                 root = window.contentItem()
-                window.resize(1350, 650)
+                window.resize(1200, 660)
+                app.processEvents()
+                table = visual_item(root, "operationTableViewport")
+                self.assertAlmostEqual(table.property("contentWidth"), table.width())
+                last_input = visual_item(root, "entry_buySilver")
+                self.assertLessEqual(last_input.mapToScene(QPointF(last_input.width(), 0)).x(), window.width())
+
+                store.save(today, {"marker": "1", "contract": "00046", "interest": "40",
+                                   "principal": "500000", "newGold": "5"})
+                self.assertEqual(controller.goToday(), "")
+                window.resize(1350, 660)
                 app.processEvents()
                 sale = visual_item(root, "saved_0_gold")
                 plain = visual_item(root, "saved_1_contract")
-                sale_without_note = visual_item(root, "saved_2_newGold")
+                sale_without_note = visual_item(root, "saved_5_newGold")
                 self.assertIsNotNone(sale)
                 self.assertIsNotNone(plain)
                 self.assertLessEqual(plain.height(), 25)
@@ -1331,7 +1376,7 @@ class DesktopTests(unittest.TestCase):
                 balance = visual_item(root, "balanceCard")
                 workers = visual_item(root, "dayWorkersLabel")
                 settings = visual_item(root, "settingsButton")
-                self.assertEqual(balance.width(), 160)
+                self.assertEqual(balance.width(), 132)
                 self.assertLess(workers.mapToScene(QPointF()).y(), balance.mapToScene(QPointF()).y())
                 right_edge = settings.mapToScene(QPointF(settings.width(), 0)).x()
                 self.assertLessEqual(right_edge, window.width())
@@ -1349,7 +1394,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertLessEqual(silver_input.mapToScene(QPointF(silver_input.width(), 0)).x(), window.width())
 
                 self.assertEqual(controller.goTo(previous.isoformat()), "")
-                self.assertEqual(workers.property("text"), "Работили · Ани")
+                self.assertEqual(workers.property("text"), "Работил · Ани")
                 self.assertLess(controller.widths[-1], 77)
                 self.assertEqual(visual_item(root, "activeUserLabel").property("text"), "Ива с по-дълго име")
             finally:

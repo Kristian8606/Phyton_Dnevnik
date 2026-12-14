@@ -20,29 +20,30 @@ from .table_print import PrintColumn, print_table
 from .updates import WindowsUpdates
 
 COLUMNS = (
-    ("marker", "Пр.", "Маркер за продажба", "", 55),
-    ("contract", "Д-р. Н.", "Номер на договор или етикет", "", 86),
-    ("interest", "Л.", "Лихва", "+", 63),
-    ("principal", "Г.", "Главница", "+", 69),
-    ("gold", "Зл./гр.", "Злато, грамове", "", 73),
-    ("newGold", "Н. Зл.", "Ново злато, грамове", "", 73),
-    ("silver", "Ср./гр.", "Сребро, грамове", "", 73),
-    ("newSilver", "Н. Ср.", "Ново сребро, грамове", "", 73),
-    ("income", "П.", "Приход", "+", 83),
-    ("cost", "Р.", "Разход", "−", 83),
-    ("pledge", "Н-р Д.", "Номер на залог", "", 80),
-    ("pledgeAmount", "С. З.", "Сума на залога", "−", 77),
-    ("buyGold", "К. З.", "Купено злато", "−", 66),
-    ("buySilver", "К. С.", "Купено сребро", "−", 66),
+    # Key, title, description, sign, screen width, print width.
+    ("marker", "Пр.", "Маркер за продажба", "", 44, 55),
+    ("contract", "Д-р. Н.", "Номер на договор или етикет", "", 60, 86),
+    ("interest", "Л.", "Лихва", "+", 54, 63),
+    ("principal", "Г.", "Главница", "+", 58, 69),
+    ("gold", "Зл./гр.", "Злато, грамове", "", 64, 73),
+    ("newGold", "Н. Зл.", "Ново злато, грамове", "", 64, 73),
+    ("silver", "Ср./гр.", "Сребро, грамове", "", 64, 73),
+    ("newSilver", "Н. Ср.", "Ново сребро, грамове", "", 64, 73),
+    ("income", "П.", "Приход", "+", 62, 83),
+    ("cost", "Р.", "Разход", "−", 62, 83),
+    ("pledge", "Н-р Д.", "Номер на залог", "", 58, 80),
+    ("pledgeAmount", "С. З.", "Сума на залога", "−", 64, 77),
+    ("buyGold", "К. З.", "Купено злато", "−", 59, 66),
+    ("buySilver", "К. С.", "Купено сребро", "−", 59, 66),
 )
 FIELD_BLOCKS = {key: block for block, (fields, _) in BLOCKS.items() for key in fields}
 BLOCK_LABELS = {"contracts": "Договор или продажба", "cash_movements": "Приход / разход",
                 "pledges": "Залог", "purchases": "Покупка"}
 SEARCH_LABELS = {"sale": "Продажба", "contract": "Договор", "pledge": "Залог"}
-QML_COLUMNS = [{"key": key, "title": title, "label": label, "side": side, "width": width,
+QML_COLUMNS = [{"key": key, "title": title, "label": label, "side": side, "width": width, "printWidth": print_width,
                 "block": FIELD_BLOCKS[key],
                 "weight": key in WEIGHTS, "number": key in (*MONETARY, *WEIGHTS), "split": index in (8, 10, 12)}
-               for index, (key, title, label, side, width) in enumerate(COLUMNS)]
+               for index, (key, title, label, side, width, print_width) in enumerate(COLUMNS)]
 STORE_ERROR = "Базата данни е недостъпна. "
 
 
@@ -94,7 +95,7 @@ def operation_print_data(ledger: Ledger, first: date, last: date):
         columns.append(PrintColumn(localized("Дата"), 88))
     columns.extend(PrintColumn(
         " ".join(part for part in (localized(column["title"]), column["side"]) if part),
-        column["width"], column["number"],
+        column["printWidth"], column["number"],
     ) for column in QML_COLUMNS)
     rows = []
     for day, row in selected:
@@ -191,9 +192,9 @@ class LedgerWindow(QObject):
         for row in display:
             for index, cell in enumerate(row):
                 value_metrics = weight_metrics if QML_COLUMNS[index]["weight"] else text_metrics
-                width = value_metrics.horizontalAdvance(cell["text"]) + 20
+                width = value_metrics.horizontalAdvance(cell["text"]) + 14
                 if cell["price"]:
-                    width += 8 + price_metrics.horizontalAdvance(cell["price"])
+                    width += 4 + price_metrics.horizontalAdvance(cell["price"])
                 self._widths[index] = max(self._widths[index], width)
         self._summary = {key: money(amount, key in ("incoming", "net"))
                          for key, amount in day.summary.items()}
@@ -416,7 +417,7 @@ class LedgerWindow(QObject):
             "history": [
                 {"date": record.closed_at.strftime("%d.%m.%Y %H:%M"),
                  **{key: decimal_text(value) for key, value in record.totals.items()}}
-                for record in history
+                for record in reversed(history)
             ],
         }
 

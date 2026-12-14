@@ -17,8 +17,8 @@ ApplicationWindow {
     property string revisionFeedback: ""
     signal signOutRequested()
     title: testMode ? qsTr("Дневник · Тестови дни") : qsTr("Дневник")
-    width: Math.max(800, Math.min(1400, Screen.desktopAvailableWidth - 28))
-    height: Math.max(540, Math.min(760, Screen.desktopAvailableHeight - 60))
+    width: Math.max(minimumWidth, Math.min(1200, Screen.desktopAvailableWidth - 28))
+    height: Math.max(minimumHeight, Math.min(660, Screen.desktopAvailableHeight - 60))
     minimumWidth: 680
     minimumHeight: 480
     color: work
@@ -355,7 +355,7 @@ ApplicationWindow {
         width: Math.min(implicitWidth, navigationTabs.availableWidth / Math.max(1, navigationTabs.count))
         implicitHeight: workspaceHeader.height
         padding: 0
-        leftPadding: win.width < 800 ? 8 : 15
+        leftPadding: win.width < 800 ? 8 : 12
         rightPadding: leftPadding
         hoverEnabled: true
         contentItem: LedgerText {
@@ -400,7 +400,7 @@ ApplicationWindow {
     header: Rectangle {
         id: workspaceHeader
         width: win.width
-        height: 54
+        height: 46
         color: win.paper
         RowLayout {
             anchors.left: parent.left
@@ -502,12 +502,12 @@ ApplicationWindow {
                     visible: workHistory.workers.length > 0
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: (workHistory.isToday ? qsTr("Вчера") : qsTr("Работили")) + " · " + workHistory.workers.join(", ")
+                    text: (workHistory.isToday ? qsTr("Вчера") : qsTr("Работил")) + " · " + workHistory.workers.join(", ")
                     color: win.muted
                     font.pixelSize: 11
                     elide: Text.ElideRight
                     Accessible.name: workHistory.isToday
-                        ? qsTr("Работили вчера") + " · " + workHistory.workers.join(", ") : text
+                        ? qsTr("Работил вчера") + " · " + workHistory.workers.join(", ") : text
                     ToolTip.visible: workersHover.hovered
                     ToolTip.delay: 400
                     ToolTip.text: Accessible.name
@@ -618,12 +618,12 @@ ApplicationWindow {
 
         Flickable {
             id: balanceScroll
-            Layout.preferredWidth: 184
+            Layout.preferredWidth: 148
             Layout.minimumWidth: Layout.preferredWidth
             Layout.maximumWidth: Layout.preferredWidth
             Layout.fillHeight: true
             contentWidth: width
-            contentHeight: balancePanel.implicitHeight + 24
+            contentHeight: balancePanel.implicitHeight + 16
             interactive: contentHeight > height
             flickableDirection: Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds
@@ -639,9 +639,9 @@ ApplicationWindow {
 
             Column {
                 id: balancePanel
-                x: 12
-                y: 12
-                width: balanceScroll.width - 24
+                x: 8
+                y: 8
+                width: balanceScroll.width - 16
                 spacing: 7
 
                 RowLayout {
@@ -651,6 +651,8 @@ ApplicationWindow {
                         id: findNumberButton
                         objectName: "findNumberButton"
                         Layout.fillWidth: true
+                        leftPadding: 6
+                        rightPadding: 6
                         text: qsTr("Търси")
                         Accessible.name: qsTr("Търси по номер")
                         onClicked: numberSearch.open()
@@ -667,7 +669,13 @@ ApplicationWindow {
                             Item { Layout.fillWidth: true }
                         }
                     }
-                    LedgerButton { text: qsTr("Днес"); visible: !win.controller.isToday; onClicked: win.showStatus(win.controller.goToday()) }
+                    LedgerButton {
+                        text: qsTr("Днес")
+                        visible: !win.controller.isToday
+                        leftPadding: 7
+                        rightPadding: 7
+                        onClicked: win.showStatus(win.controller.goToday())
+                    }
                 }
 
                 Rectangle {
@@ -680,12 +688,13 @@ ApplicationWindow {
                     RowLayout {
                         id: dateStrip
                         anchors.fill: parent
-                        anchors.margins: 3
+                        anchors.margins: 2
                         spacing: 2
                         LedgerButton {
                             text: "‹"
-                            leftPadding: 7
-                            rightPadding: 7
+                            Layout.preferredWidth: 20
+                            leftPadding: 0
+                            rightPadding: 0
                             quiet: true
                             Accessible.name: qsTr("Предишен ден")
                             enabled: win.controller.dateIso > win.controller.periodStartIso
@@ -696,38 +705,22 @@ ApplicationWindow {
                             objectName: "datePickerButton"
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            leftPadding: 3
-                            rightPadding: 3
-                            text: win.controller.dateText
+                            leftPadding: 0
+                            rightPadding: 0
+                            text: win.controller.dateIso.split("-").reverse().join(".")
                             quiet: true
                             highlighted: datePicker.opened
-                            Accessible.name: qsTr("Избери дата, ") + text
+                            Accessible.name: qsTr("Избери дата, ") + win.controller.dateText
+                            ToolTip.visible: hovered && !datePicker.opened
+                            ToolTip.delay: 400
+                            ToolTip.text: win.controller.dateText
                             onClicked: datePicker.opened ? datePicker.close() : datePicker.open()
-                            contentItem: RowLayout {
-                                spacing: 4
-                                Item {
-                                    Layout.preferredWidth: 13
-                                    Layout.preferredHeight: 13
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.topMargin: 2
-                                        radius: 2
-                                        color: "transparent"
-                                        border.color: win.accent
-                                    }
-                                    Rectangle { x: 1; y: 5; width: 11; height: 1; color: win.accent }
-                                    Rectangle { x: 3; width: 1; height: 4; color: win.accent }
-                                    Rectangle { x: 9; width: 1; height: 4; color: win.accent }
-                                }
-                                LedgerText {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: dateButton.text
-                                    font.weight: Font.DemiBold
-                                    horizontalAlignment: Text.AlignHCenter
-                                    fontSizeMode: Text.HorizontalFit
-                                    minimumPixelSize: 10
-                                }
+                            contentItem: LedgerText {
+                                objectName: "selectedDateLabel"
+                                text: dateButton.text
+                                color: win.accent
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignHCenter
                             }
                             CalendarPicker {
                                 id: datePicker
@@ -751,8 +744,9 @@ ApplicationWindow {
                         }
                         LedgerButton {
                             text: "›"
-                            leftPadding: 7
-                            rightPadding: 7
+                            Layout.preferredWidth: 20
+                            leftPadding: 0
+                            rightPadding: 0
                             quiet: true
                             enabled: !win.controller.isToday
                             Accessible.name: qsTr("Следващ ден")
@@ -764,7 +758,7 @@ ApplicationWindow {
                 Rectangle {
                     objectName: "balanceCard"
                     width: balancePanel.width
-                    implicitHeight: 88
+                    implicitHeight: 74
                     radius: 16
                     gradient: Gradient {
                         GradientStop { position: 0; color: win.cashCardStart }
@@ -772,7 +766,7 @@ ApplicationWindow {
                     }
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 12
+                        anchors.margins: 8
                         spacing: 4
                         LedgerText { text: qsTr("Каса към датата"); color: win.balanceMuted; font.pixelSize: 12 }
                         LedgerText {
@@ -780,28 +774,11 @@ ApplicationWindow {
                             Layout.minimumWidth: 0
                             text: win.controller.summary.cash
                             color: win.balanceInk
-                            font.pixelSize: 27
+                            font.pixelSize: 24
                             font.weight: Font.Bold
                             fontSizeMode: Text.HorizontalFit
                             minimumPixelSize: 11
                         }
-                    }
-                }
-
-                ColumnLayout {
-                    width: balancePanel.width
-                    spacing: 2
-                    LedgerText { text: qsTr("Пренос от предния ден"); color: win.balanceMuted; font.pixelSize: 11 }
-                    LedgerText {
-                        objectName: "carriedCash"
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: win.controller.summary.carried
-                        color: win.balanceInk
-                        font.pixelSize: 15
-                        font.weight: Font.DemiBold
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: 11
                     }
                 }
 
@@ -817,8 +794,8 @@ ApplicationWindow {
                         required property var modelData
                         width: balancePanel.width
                         height: 26
+                        spacing: 4
                         LedgerText { text: parent.modelData.label; color: win.balanceMuted; font.pixelSize: 12 }
-                        Item { Layout.fillWidth: true }
                         LedgerText {
                             objectName: "summaryValue_" + parent.modelData.key
                             Layout.fillWidth: true
@@ -875,9 +852,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: 0
-            Layout.margins: 16
-            Layout.topMargin: 10
-            spacing: 10
+            spacing: 6
 
             Rectangle {
                 Layout.fillWidth: true
@@ -888,6 +863,7 @@ ApplicationWindow {
 
                 Flickable {
                     id: tableScroll
+                    objectName: "operationTableViewport"
                     anchors.fill: parent
                     anchors.margins: 1
                     clip: true
@@ -920,7 +896,7 @@ ApplicationWindow {
                                     color: win.headerSurface
                                     divided: index !== 0
                                     groupDivider: true
-                                    LedgerText { x: 8; height: parent.height; text: parent.modelData.label; color: win.muted; font.weight: Font.DemiBold }
+                                    LedgerText { x: 5; height: parent.height; text: parent.modelData.label; color: win.muted; font.weight: Font.DemiBold }
                                 }
                             }
                         }
@@ -941,8 +917,8 @@ ApplicationWindow {
                                     groupDivider: modelData.split
                                     LedgerText {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 7
-                                        anchors.rightMargin: 7
+                                        anchors.leftMargin: 5
+                                        anchors.rightMargin: 5
                                         text: qsTranslate("Dnevnik", heading.modelData.title) + (heading.modelData.side ? "  " + heading.modelData.side : "")
                                         horizontalAlignment: heading.modelData.number ? Text.AlignRight : Text.AlignLeft
                                         color: heading.modelData.side === "+" ? win.positive : (heading.modelData.side === "−" ? win.negative : win.ink)
@@ -1039,13 +1015,13 @@ ApplicationWindow {
                                                 anchors.left: parent.left
                                                 anchors.right: parent.right
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                anchors.leftMargin: 8
-                                                anchors.rightMargin: 8
+                                                anchors.leftMargin: 5
+                                                anchors.rightMargin: 5
                                                 Row {
                                                     height: Math.ceil(bodyCell.modelData.weight ? weightFont.height : valueFont.height)
                                                     visible: bodyCell.value.text !== ""
                                                     x: bodyCell.modelData.number ? parent.width - width : 0
-                                                    spacing: 8
+                                                    spacing: 4
                                                     LedgerText {
                                                         id: cellValue
                                                         height: parent.height
@@ -1180,9 +1156,11 @@ ApplicationWindow {
                                         id: draftField
                                         objectName: "entry_" + inputCell.modelData.key
                                         anchors.fill: parent
-                                        anchors.margins: 4
+                                        anchors.margins: 2
                                         anchors.topMargin: 3
                                         anchors.bottomMargin: 3
+                                        leftPadding: 4
+                                        rightPadding: 4
                                         placeholderText: qsTranslate("Dnevnik", inputCell.modelData.title)
                                         Accessible.name: qsTranslate("Dnevnik", inputCell.modelData.label)
                                         Accessible.description: invalid ? win.weightProblem : ""
@@ -1222,6 +1200,9 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.leftMargin: 6
+                Layout.rightMargin: 6
+                Layout.bottomMargin: 6
                 spacing: 12
 
                 LedgerText {

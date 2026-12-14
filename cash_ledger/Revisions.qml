@@ -25,6 +25,8 @@ ColumnLayout {
         {key: "closing", label: qsTr("Каса в края (€)"), width: 123}
     ]
     readonly property real tableWidth: columns.reduce((total, column) => total + column.width, 0)
+    readonly property int rowHeight: Math.ceil(rowMetrics.height) + 4
+    FontMetrics { id: rowMetrics; font.pixelSize: 13 }
 
     component Cell: Rectangle {
         id: cell
@@ -32,7 +34,7 @@ ColumnLayout {
         required property bool numeric
         property bool heading: false
 
-        height: heading ? 38 : 45
+        height: view.rowHeight + (heading ? 4 : 0)
         color: heading ? view.tones.header : "transparent"
 
         Rectangle {
@@ -53,7 +55,7 @@ ColumnLayout {
             anchors.rightMargin: 9
             text: cell.value
             color: view.tones.ink
-            font.pixelSize: 13
+            font.pixelSize: rowMetrics.font.pixelSize
             font.weight: cell.heading ? Font.DemiBold : Font.Normal
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 10
@@ -155,8 +157,8 @@ ColumnLayout {
                 }
                 Label {
                     Layout.leftMargin: 9
-                    Layout.topMargin: 7
-                    Layout.bottomMargin: 5
+                    Layout.topMargin: 5
+                    Layout.bottomMargin: 3
                     visible: Boolean(view.report.ok)
                     text: qsTr("Текущ период")
                     color: view.tones.ink
@@ -169,14 +171,15 @@ ColumnLayout {
                 }
                 Label {
                     Layout.leftMargin: 9
-                    Layout.topMargin: 9
-                    Layout.bottomMargin: 5
+                    Layout.topMargin: 7
+                    Layout.bottomMargin: 3
                     visible: Boolean(view.report.history && view.report.history.length)
                     text: qsTr("Приключени ревизии")
                     color: view.tones.ink
                     font.weight: Font.DemiBold
                 }
                 ListView {
+                    objectName: "closedRevisionList"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
