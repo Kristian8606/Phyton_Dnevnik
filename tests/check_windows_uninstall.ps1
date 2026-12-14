@@ -105,10 +105,7 @@ try {
         if (Test-Path -LiteralPath $readOnlyArchive) {
             throw 'The removal reported success but the archive directory remains.'
         }
-        Write-Host 'Read-only archive probe: removed both files and the archive folder.'
-    } catch {
-        if (-not (Test-Path -LiteralPath $readOnlyFile)) { throw }
-        Write-Host "Read-only archive probe: reproduced a remaining archive file. $($_.Exception)"
+        Write-Host 'Read-only archive test: removed both files and the archive folder.'
     } finally {
         if (Test-Path -LiteralPath $readOnlyFile) {
             (Get-Item -LiteralPath $readOnlyFile).IsReadOnly = $false
