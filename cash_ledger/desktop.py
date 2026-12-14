@@ -4,10 +4,11 @@ from calendar import monthrange
 from datetime import date, timedelta
 from pathlib import Path
 import sqlite3
+import sys
 
 from PySide6.QtCore import (QAbstractListModel, QByteArray, QEvent, QLocale, QModelIndex, QObject,
                             Property, Qt, QTimer, QUrl, Signal, Slot)
-from PySide6.QtGui import QFont, QFontMetrics
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
@@ -180,7 +181,7 @@ class LedgerWindow(QObject):
         day = self._ledger.day(self._day)
         self._operation_ids = day.operation_ids
         display = [_screen_row(row, ids) for row, ids in zip(day.rows, day.operation_ids)]
-        font = QFont()
+        font = QGuiApplication.font()
         font.setPixelSize(13)
         text_metrics = QFontMetrics(font)
         font.setWeight(QFont.Weight.DemiBold)
@@ -649,6 +650,10 @@ def make_window(database: Path, *, demo: bool = False, preferences: Preferences 
                 session_enabled: bool = False, visible: bool = True,
                 is_administrator: bool = False, verify_admin=None, verify_admin_password=None,
                 active_username: str = "", archive_directory: Path | None = None):
+    if sys.platform == "win32":
+        font = QGuiApplication.font()
+        font.setFamily("Segoe UI")
+        QGuiApplication.setFont(font)
     if QQuickStyle.name() != "Basic":
         QQuickStyle.setStyle("Basic")
     engine = QQmlApplicationEngine()
