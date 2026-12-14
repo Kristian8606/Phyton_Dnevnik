@@ -50,8 +50,8 @@ begin
 
   Choice := TaskDialogMsgBox('Данни на Дневник',
     'Изтриването премахва базите, профилите, настройките и архивите в стандартните папки на Дневник за всички локални профили в Windows. Данните не могат да се възстановят.',
-    mbConfirmation, MB_YESNOCANCEL,
-    ['Изтрий всички данни на Дневник', 'Запази данните', 'Отказ'], IDYES);
+    mbConfirmation, MB_YESNOCANCEL, ['Изтрий всички данни на Дневник',
+    'Запази данните', 'Отказ'], IDYES);
   PurgeLocalData := Choice = IDYES;
   Result := PurgeLocalData or (Choice = IDNO);
 end;
