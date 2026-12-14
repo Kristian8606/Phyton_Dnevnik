@@ -1058,6 +1058,62 @@ class DesktopTests(unittest.TestCase):
                 if engine.rootObjects():
                     engine.rootObjects()[0].close()
 
+    def test_enter_advances_through_contract_fields_and_saves_after_principal(self):
+        app = QGuiApplication.instance() or QGuiApplication([])
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        with TemporaryDirectory() as temporary:
+            database = Path(temporary) / "dnevnik.sqlite3"
+            ledger = Ledger(database)
+            engine, controller = make_window(database)
+            window = engine.rootObjects()[0]
+            try:
+                root = window.contentItem()
+                app.processEvents()
+
+                def enter_contract(target, prefix, day, number):
+                    content = target.contentItem()
+                    contract = visual_item(content, prefix + "contract")
+                    interest = visual_item(content, prefix + "interest")
+                    principal = visual_item(content, prefix + "principal")
+                    contract.setProperty("text", number)
+                    contract.forceActiveFocus()
+                    QTest.keyClick(target, Qt.Key.Key_Return)
+                    self.assertTrue(interest.property("activeFocus"))
+                    self.assertFalse(ledger.day(day).rows)
+
+                    interest.setProperty("text", "0")
+                    QTest.keyClick(target, Qt.Key.Key_Enter)
+                    self.assertTrue(principal.property("activeFocus"))
+                    self.assertFalse(ledger.day(day).rows)
+
+                    QTest.keyClick(target, Qt.Key.Key_Return)
+                    self.assertTrue(principal.property("activeFocus"))
+                    self.assertFalse(ledger.day(day).rows)
+
+                    principal.setProperty("text", "100")
+                    QTest.keyClick(target, Qt.Key.Key_Return)
+                    rows = ledger.day(day).rows
+                    self.assertEqual(len(rows), 1)
+                    self.assertEqual(rows[0]["contract"].value, number)
+                    self.assertEqual(rows[0]["interest"].value, 0)
+                    self.assertEqual(rows[0]["principal"].value, 10000)
+
+                enter_contract(window, "entry_", today, "00041")
+                self.assertTrue(visual_item(root, "entry_contract").property("activeFocus"))
+                self.assertEqual(controller.goTo(yesterday.isoformat()), "")
+                button = visual_item(root, "beginPastEntry")
+                point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                 point.toPoint())
+                app.processEvents()
+                past_window = window.findChild(QQuickWindow, "pastEntryWindow")
+                self.assertTrue(past_window.isVisible())
+                enter_contract(past_window, "pastEntry_", yesterday, "00042")
+                self.assertFalse(past_window.isVisible())
+            finally:
+                window.close()
+
     def test_quick_entry_validation_and_persistence(self):
         app = QGuiApplication.instance() or QGuiApplication([])
         with TemporaryDirectory() as temporary:

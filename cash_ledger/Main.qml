@@ -1180,7 +1180,10 @@ ApplicationWindow {
                                                 win.ensureFieldVisible(inputCell.x, inputCell.width)
                                         }
                                         onAccepted: {
-                                            if (win.enterFields.includes(inputCell.index))
+                                            const field = inputCell.modelData.key
+                                            if (field === "contract" || field === "interest")
+                                                entries.itemAt(inputCell.index + 1).editor.forceActiveFocus()
+                                            else if (win.enterFields.includes(inputCell.index))
                                                 win.submit(inputCell.index)
                                         }
                                     }
@@ -1445,6 +1448,10 @@ ApplicationWindow {
                                         pastEntryWindow.weightProblem = win.controller.draftWeightError(pastEntryWindow.draft())
                                 }
                                 onAccepted: {
+                                    if (pastField.modelData.key === "principal") {
+                                        pastEntryWindow.save()
+                                        return
+                                    }
                                     const next = pastFields.itemAt(pastField.index + 1)
                                     if (next)
                                         next.editor.forceActiveFocus()
