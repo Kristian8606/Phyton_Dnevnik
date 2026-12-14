@@ -12,6 +12,7 @@ DefaultGroupName=Дневник
 UninstallDisplayIcon={app}\Dnevnik.exe
 OutputDir=..\installers
 OutputBaseFilename=Dnevnik-{#AppVersion}-windows-x64
+SetupIconFile=dnevnik.ico
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

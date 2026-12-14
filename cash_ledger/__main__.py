@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QLockFile, QStandardPaths
+from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QSslSocket
 from PySide6.QtWidgets import QApplication
 
@@ -19,6 +20,8 @@ from .session import DesktopSession
 
 
 def check_startup(app: QApplication) -> int:
+    if app.windowIcon().pixmap(32).isNull():
+        return 1
     if sys.platform == "win32" and not QSslSocket.supportsSsl():
         return 1
     with TemporaryDirectory() as temporary:
@@ -45,6 +48,7 @@ def main() -> int:
     app.setApplicationName("Dnevnik")
     app.setApplicationDisplayName("Дневник")
     app.setApplicationVersion(__version__)
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("dnevnik.png"))))
     if args.check_startup:
         return check_startup(app)
 

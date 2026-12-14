@@ -65,6 +65,7 @@ ApplicationWindow {
     readonly property color balanceLine: dark ? "#4d7293" : "#9bbbd8"
     readonly property color balanceInk: dark ? "#f1f7ff" : "#183451"
     readonly property color balanceMuted: dark ? "#b9d7f2" : "#3a5773"
+    readonly property color balanceDetail: dark ? "#a6c1dc" : "#526e86"
     readonly property color matchSurface: dark ? "#244b68" : "#dcedff"
     readonly property color matchEdge: dark ? "#8fcbfa" : "#2669a4"
     readonly property color positive: dark ? "#a6e1c4" : "#13614d"
@@ -791,20 +792,27 @@ ApplicationWindow {
                         {label: qsTr("Продажби"), key: "saleInterest"}
                     ]
                     delegate: RowLayout {
+                        id: summaryLine
                         required property var modelData
+                        readonly property bool secondary: modelData.key === "saleInterest"
                         width: balancePanel.width
-                        height: 26
+                        height: secondary ? 24 : 26
                         spacing: 4
-                        LedgerText { text: parent.modelData.label; color: win.balanceMuted; font.pixelSize: 12 }
                         LedgerText {
-                            objectName: "summaryValue_" + parent.modelData.key
+                            text: summaryLine.modelData.label
+                            color: summaryLine.secondary ? win.balanceDetail : win.balanceMuted
+                            font.pixelSize: summaryLine.secondary ? 11 : 12
+                        }
+                        LedgerText {
+                            objectName: "summaryValue_" + summaryLine.modelData.key
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: win.controller.summary[parent.modelData.key]
-                            color: win.balanceInk
+                            text: win.controller.summary[summaryLine.modelData.key]
+                            color: summaryLine.secondary ? win.balanceDetail : win.balanceInk
                             horizontalAlignment: Text.AlignRight
                             fontSizeMode: Text.HorizontalFit
                             minimumPixelSize: 10
+                            font.pixelSize: summaryLine.secondary ? 12 : 13
                             font.weight: Font.DemiBold
                         }
                     }
