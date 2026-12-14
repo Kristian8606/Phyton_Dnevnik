@@ -1,4 +1,47 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([string]$InstalledApplication)
+
+$ErrorActionPreference = 'Stop'
+
+if ($InstalledApplication) {
+    $archive = Join-Path $InstalledApplication 'Архиви'
+    New-Item -ItemType Directory -Path $archive | Out-Null
+    Set-Content -LiteralPath (Join-Path $archive 'Автоматичен архив.sqlite3') -Value 'test archive'
+
+    $build = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\build\uninstall-data.iss') -Raw
+    $fields = [regex]::Matches($build, "'([A-Za-z0-9/+=]+)'")
+    $digest = $fields[$fields.Count - 1].Groups[1].Value
+    $payload = ($fields | Select-Object -SkipLast 1 | ForEach-Object { $_.Groups[1].Value }) -join ''
+    $payloadFile = Join-Path $env:RUNNER_TEMP ("Dnevnik-payload-" + [guid]::NewGuid() + ".txt")
+    try {
+        Set-Content -LiteralPath $payloadFile -Value $payload -Encoding ASCII -NoNewline
+        $payloadPathCodes = ($payloadFile.ToCharArray() | ForEach-Object { [int]$_ }) -join ','
+        $installPathCodes = ($InstalledApplication.ToCharArray() | ForEach-Object { [int]$_ }) -join ','
+        $command = @'
+$ErrorActionPreference = 'Stop'
+$path = -join [char[]]@(__PAYLOAD_PATH__)
+$data = [Convert]::FromBase64String([IO.File]::ReadAllText($path))
+$digest = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($data))
+if ($digest.Replace('-', '') -ne '__DIGEST__') { exit 5 }
+& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString($data))) -InstallationDirectory (-join [char[]]@(__INSTALL_PATH__))
+exit $LASTEXITCODE
+'@
+        $command = $command.Replace('__PAYLOAD_PATH__', $payloadPathCodes)
+        $command = $command.Replace('__INSTALL_PATH__', $installPathCodes).Replace('__DIGEST__', $digest)
+        $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+        $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        & $powershell -NoProfile -NonInteractive -EncodedCommand $encodedCommand
+        if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $archive)) {
+            throw 'The packaged removal command did not remove the archive and its contents.'
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $InstalledApplication 'Dnevnik.exe'))) {
+            throw 'The removal command removed the application before uninstall.'
+        }
+    } finally {
+        Remove-Item -LiteralPath $payloadFile -ErrorAction SilentlyContinue
+    }
+    return
+}
+
 $cleanup = Join-Path $PSScriptRoot '..\packaging\purge_windows_data.ps1'
 Add-Type -Path (Join-Path $PSScriptRoot '..\packaging\DnevnikDataRemoval.cs')
 . ([scriptblock]::Create((Get-Content -LiteralPath $cleanup -Encoding UTF8 -Raw)))
@@ -30,6 +73,17 @@ try {
     $outsideFile = Join-Path $outside 'keep-test.sqlite3'
     if (-not (Test-Path -LiteralPath $outsideFile)) {
         throw 'Files outside the application folders were removed.'
+    }
+
+    $customInstall = Join-Path $root 'Custom installation'
+    $customArchive = Join-Path $customInstall 'Архиви'
+    New-Item -ItemType Directory -Path $customArchive -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $customArchive 'archive.sqlite3') -Value 'test'
+    $marker = Join-Path $customInstall 'Dnevnik.exe'
+    Set-Content -LiteralPath $marker -Value 'test'
+    Remove-DnevnikInstallationArchive -Directory $customInstall
+    if ((Test-Path -LiteralPath $customArchive) -or -not (Test-Path -LiteralPath $marker)) {
+        throw 'Only the archive folder should be removed from a custom installation.'
     }
 
     New-Item -ItemType Junction -Path $one -Target $outside | Out-Null

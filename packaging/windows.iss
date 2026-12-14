@@ -27,6 +27,9 @@ Source: "..\dist\Dnevnik\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
 Type: files; Name: "{app}\gh.exe"
 Type: files; Name: "{app}\GitHub-CLI-LICENSE.txt"
 
+[UninstallDelete]
+Type: dirifempty; Name: "{app}"
+
 [Icons]
 Name: "{autoprograms}\Дневник"; Filename: "{app}\Dnevnik.exe"
 
@@ -49,17 +52,27 @@ begin
     Exit;
 
   Choice := TaskDialogMsgBox('Данни на Дневник',
-    'Изтриването премахва базите, профилите, настройките и архивите в стандартните папки на Дневник за всички локални профили в Windows. Данните не могат да се възстановят.',
+    'Изтриването премахва базите, профилите, настройките и архивите в стандартните папки на Дневник за всички локални профили в Windows, включително папка „Архиви“ до тази инсталация. Данните не могат да се възстановят.',
     mbConfirmation, MB_YESNOCANCEL, ['Изтрий всички данни на Дневник',
     'Запази данните', 'Отказ'], IDYES);
   PurgeLocalData := Choice = IDYES;
   Result := PurgeLocalData or (Choice = IDNO);
 end;
 
+function PowerShellPath(const Path: String): String;
+var
+  Index: Integer;
+begin
+  Result := '(-join [char[]]@(' + IntToStr(Ord(Path[1]));
+  for Index := 2 to Length(Path) do
+    Result := Result + ',' + IntToStr(Ord(Path[Index]));
+  Result := Result + '))';
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
-  PowerShell, PayloadPath, ArgumentPath, Arguments: String;
-  Index, Status: Integer;
+  PowerShell, PayloadPath, Arguments, InstallDirectory, ArchiveDirectory: String;
+  Status: Integer;
 begin
   if (Step <> usUninstall) or not PurgeLocalData then
     Exit;
@@ -69,24 +82,35 @@ begin
   if not SaveStringToFile(PayloadPath, UninstallDataPayload, False) then
     RaiseException('Не можа да се подготви изтриването на данните на Дневник.');
   try
-    ArgumentPath := IntToStr(Ord(PayloadPath[1]));
-    for Index := 2 to Length(PayloadPath) do
-      ArgumentPath := ArgumentPath + ',' + IntToStr(Ord(PayloadPath[Index]));
     { Verify and execute the same bytes. The temporary file is writable by the original user. }
     Arguments := '-NoLogo -NoProfile -NonInteractive -Command "' +
       '$ErrorActionPreference=''Stop'';' +
       '$env:PSModulePath=$PSHOME+''\Modules'';' +
-      '$path=-join [char[]]@(' + ArgumentPath + ');' +
+      '$path=' + PowerShellPath(PayloadPath) + ';' +
       '$data=[Convert]::FromBase64String([IO.File]::ReadAllText($path));' +
       '$digest=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($data));' +
       'if($digest.Replace(''-'','''') -ne ''' + UninstallDataDigest + '''){exit 5};' +
-      '& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString($data)));exit $LASTEXITCODE"';
-    if not ShellExec('runas', PowerShell, Arguments,
+      '& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString($data)))';
+    if not ShellExec('runas', PowerShell, Arguments + ';exit $LASTEXITCODE"',
       ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Status) then begin
       Log('Could not start Dnevnik data removal: ' + IntToStr(Status));
       MsgBox('Деинсталирането е спряно. Нужно е администраторско потвърждение за изтриване на данните.', mbInformation, MB_OK);
       Abort;
     end;
+    InstallDirectory := ExpandConstant('{app}');
+    ArchiveDirectory := AddBackslash(InstallDirectory) + 'Архиви';
+    { Clean the actual installation directory with the uninstaller's existing privileges. }
+    Log('Installation archive directory: ' + ArchiveDirectory);
+    if (Status = 0) and DirExists(ArchiveDirectory) then begin
+      if not Exec(PowerShell, Arguments + ' -InstallationDirectory ' +
+        PowerShellPath(InstallDirectory) + ';exit $LASTEXITCODE"',
+        ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Status) then begin
+        Log('Could not start removal of the installation archive: ' + IntToStr(Status));
+        RaiseException('Не можа да се изтрие папката „Архиви“ до програмата.');
+      end;
+    end;
+    if (Status = 0) and DirExists(ArchiveDirectory) then
+      RaiseException('Папката „Архиви“ остана на диска: ' + ArchiveDirectory);
   finally
     DeleteFile(PayloadPath);
   end;

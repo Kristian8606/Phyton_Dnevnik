@@ -1,7 +1,13 @@
+param([string]$InstallationDirectory)
+
 $ErrorActionPreference = 'Stop'
 
 # Load the cleanup code embedded in the installer.
 # DNEVNIK_REMOVAL_ASSEMBLY
+
+function Remove-DnevnikInstallationArchive([string]$Directory) {
+    [DnevnikDataRemoval]::Remove((Join-Path $Directory 'Архиви'))
+}
 
 function Remove-DnevnikProfileData([string[]]$ProfilePaths) {
     foreach ($profilePath in $ProfilePaths) {
@@ -9,13 +15,17 @@ function Remove-DnevnikProfileData([string[]]$ProfilePaths) {
         foreach ($folder in @('Dnevnik', 'KasovDnevnik')) {
             [DnevnikDataRemoval]::Remove((Join-Path $localData $folder))
             $program = Join-Path $localData "Programs\$folder"
-            [DnevnikDataRemoval]::Remove((Join-Path $program 'Архиви'))
+            Remove-DnevnikInstallationArchive -Directory $program
         }
     }
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
     try {
+        if ($InstallationDirectory) {
+            Remove-DnevnikInstallationArchive -Directory $InstallationDirectory
+            exit 0
+        }
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
         $principal = [Security.Principal.WindowsPrincipal]::new($identity)
         if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
