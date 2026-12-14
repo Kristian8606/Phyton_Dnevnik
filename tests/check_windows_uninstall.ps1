@@ -10,6 +10,7 @@ if ($InstalledApplication) {
     python -c "import sys; from datetime import date; from pathlib import Path; from cash_ledger.ledger import Ledger; Ledger(Path(sys.argv[1])).save(date.today(), {'income': '42'})" $automaticArchive
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the SQLite archive fixture.' }
     Copy-Item -LiteralPath $automaticArchive -Destination $restoreArchive
+    (Get-Item -LiteralPath $restoreArchive).IsReadOnly = $true
     if (@(Get-ChildItem -LiteralPath $archive -File).Count -ne 2) {
         throw 'Expected exactly two SQLite files in the archive directory.'
     }
@@ -111,6 +112,35 @@ try {
             (Get-Item -LiteralPath $readOnlyFile).IsReadOnly = $false
         }
     }
+
+    $lockedInstall = Join-Path $root 'Locked archive'
+    $lockedArchive = Join-Path $lockedInstall 'Архиви'
+    New-Item -ItemType Directory -Path $lockedArchive -Force | Out-Null
+    $lockedFile = Join-Path $lockedArchive 'locked.sqlite3'
+    Set-Content -LiteralPath $lockedFile -Value 'test'
+    $lock = [IO.File]::Open($lockedFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        $blocked = $false
+        try {
+            Remove-DnevnikInstallationArchive -Directory $lockedInstall
+        } catch {
+            $problem = $_.Exception.GetBaseException()
+            if ($problem -isnot [ComponentModel.Win32Exception] -or $problem.NativeErrorCode -ne 32) {
+                throw
+            }
+            $blocked = $true
+        }
+        if (-not $blocked -or -not (Test-Path -LiteralPath $lockedFile)) {
+            throw 'An open archive should cause a sharing error and remain intact.'
+        }
+    } finally {
+        $lock.Dispose()
+    }
+    Remove-DnevnikInstallationArchive -Directory $lockedInstall
+    if (Test-Path -LiteralPath $lockedArchive) {
+        throw 'Retry did not remove the archive after the file was closed.'
+    }
+    Write-Host 'Locked archive test: reported the sharing error, then deleted the folder after closing the file.'
 
     New-Item -ItemType Junction -Path $one -Target $outside | Out-Null
     try {
