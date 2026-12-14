@@ -8,12 +8,17 @@ public static class DnevnikDataRemoval
 {
     const uint ReadAttributes = 0x80;
     const uint DeleteAccess = 0x10000;
+    const uint ReadOnlyAttribute = 0x1;
     const uint DirectoryAttribute = 0x10;
     const uint ReparseAttribute = 0x400;
     const uint OpenReparsePoint = 0x00200000;
     const uint BackupSemantics = 0x02000000;
     const int FileDispositionInfo = 4;
     const int FileAttributeTagInfo = 9;
+    const int FileDispositionInfoEx = 21;
+    const uint DispositionDelete = 0x1;
+    const uint DispositionPosix = 0x2;
+    const uint DispositionIgnoreReadOnly = 0x10;
 
     [StructLayout(LayoutKind.Sequential)]
     struct AttributeTag
@@ -33,6 +38,10 @@ public static class DnevnikDataRemoval
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass,
         ref byte delete, uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass,
+        ref uint flags, uint size);
 
     static SafeFileHandle Open(string path, uint access)
     {
@@ -95,7 +104,8 @@ public static class DnevnikDataRemoval
         {
             if (entry == null)
                 return;
-            bool isDirectory = (Attributes(entry, path) & DirectoryAttribute) != 0;
+            uint attributes = Attributes(entry, path);
+            bool isDirectory = (attributes & DirectoryAttribute) != 0;
             if (requireDirectory && !isDirectory)
                 throw new IOException("Expected a directory: " + path);
             if (isDirectory)
@@ -104,8 +114,18 @@ public static class DnevnikDataRemoval
                     RemoveEntry(child, false);
             }
 
-            byte delete = 1;
-            if (!SetFileInformationByHandle(entry, FileDispositionInfo, ref delete, 1))
+            bool marked;
+            if ((attributes & ReadOnlyAttribute) != 0)
+            {
+                uint flags = DispositionDelete | DispositionPosix | DispositionIgnoreReadOnly;
+                marked = SetFileInformationByHandle(entry, FileDispositionInfoEx, ref flags, sizeof(uint));
+            }
+            else
+            {
+                byte delete = 1;
+                marked = SetFileInformationByHandle(entry, FileDispositionInfo, ref delete, sizeof(byte));
+            }
+            if (!marked)
                 throw new IOException(path, new Win32Exception(Marshal.GetLastWin32Error()));
         }
     }
