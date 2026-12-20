@@ -1175,7 +1175,9 @@ class DesktopTests(unittest.TestCase):
                                "principal": "100", "silver": "16,50"})
             store.save(today, {"marker": "1", "contract": "00045", "interest": "40",
                                "principal": "100", "newSilver": "12,40"})
-            engine, controller = make_window(database)
+            preferences = Preferences(Path(temporary) / "settings.ini")
+            preferences.setTheme("light")
+            engine, controller = make_window(database, preferences=preferences)
             window = engine.rootObjects()[0]
             try:
                 root = window.contentItem()
@@ -1201,6 +1203,8 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(sale_without_note.height(), plain.height())
                 plain_label = plain.childItems()[-1].childItems()[0].childItems()[0]
                 self.assertEqual(plain.height(), ceil(QFontMetricsF(plain_label.property("font")).height()) + 2)
+                self.assertEqual(plain_label.property("font").weight(), QFont.Weight.Light)
+                self.assertEqual(plain_label.property("color"), window.property("ink"))
                 self.assertGreater(sale.height(), plain.height())
                 self.assertLessEqual(sale.mapToScene(QPointF()).y(), 120)
                 for cell, expected_price in ((sale, "28,00 €/г"), (sale_without_note, "100\u00a0008,00 €/г")):
@@ -1210,7 +1214,7 @@ class DesktopTests(unittest.TestCase):
                     self.assertEqual(grams.property("text"), "5,00")
                     weight_font = grams.property("font")
                     self.assertEqual(weight_font.pixelSize(), 13)
-                    self.assertEqual(weight_font.weight(), QFont.Weight.DemiBold)
+                    self.assertEqual(weight_font.weight(), QFont.Weight.Normal)
                     self.assertEqual(price.property("text"), expected_price)
                     self.assertTrue(price.isVisible())
                     self.assertGreaterEqual(price.x(), grams.x() + grams.width())
@@ -1222,6 +1226,12 @@ class DesktopTests(unittest.TestCase):
                         self.assertGreaterEqual(note.y(), line.y() + line.height())
                     self.assertGreaterEqual(details.y(), 1)
                     self.assertLessEqual(details.y() + details.height(), cell.height() - 1)
+                preferences.setTheme("dark")
+                app.processEvents()
+                self.assertEqual(plain_label.property("font").weight(), QFont.Weight.Normal)
+                self.assertEqual(plain_label.property("color"), window.property("ink"))
+                self.assertEqual(grams.property("font").weight(), QFont.Weight.DemiBold)
+                self.assertLessEqual(line.x() + line.width(), details.width())
             finally:
                 window.close()
 

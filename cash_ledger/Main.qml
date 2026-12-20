@@ -56,6 +56,8 @@ ApplicationWindow {
     readonly property color headerSurface: dark ? "#253c52" : "#eaf4fe"
     readonly property color line: dark ? "#3b556c" : "#c5d9ed"
     readonly property color thinLine: dark ? "#344c62" : "#d8e6f4"
+    readonly property color tableGrid: dark ? thinLine : "#eaeef1"
+    readonly property color tableDivider: dark ? line : "#dfe6ed"
     readonly property color accent: dark ? "#a2cdf7" : "#245d93"
     readonly property color accentText: dark ? "#102a43" : "#12314d"
     readonly property color cashBackdrop: dark ? "#224d74" : "#b6dcfc"
@@ -388,13 +390,13 @@ ApplicationWindow {
             visible: cell.divided
             width: 1
             height: parent.height
-            color: cell.groupDivider ? win.line : win.thinLine
+            color: cell.groupDivider ? win.tableDivider : win.tableGrid
         }
         Rectangle {
             anchors.bottom: parent.bottom
             width: parent.width
             height: 1
-            color: win.thinLine
+            color: win.tableGrid
         }
     }
 
@@ -866,7 +868,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: win.paper
-                border.color: win.line
+                border.color: win.tableDivider
                 clip: true
 
                 Flickable {
@@ -884,8 +886,8 @@ ApplicationWindow {
                         policy: tableScroll.contentWidth > tableScroll.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                     }
 
-                    FontMetrics { id: valueFont; font.pixelSize: 13 }
-                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    FontMetrics { id: valueFont; font.pixelSize: 13; font.weight: win.dark ? Font.Normal : Font.Light }
+                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: win.dark ? Font.DemiBold : Font.Normal }
                     FontMetrics { id: detailFont; font.pixelSize: 11 }
 
                     Column {
@@ -1132,7 +1134,7 @@ ApplicationWindow {
                                                 wrapMode: TextEdit.Wrap
                                                 readOnly: true
                                                 selectByMouse: true
-                                                font: valueFont.font
+                                                font.pixelSize: valueFont.font.pixelSize
                                                 color: win.ink
                                                 selectionColor: win.actionFill
                                                 selectedTextColor: win.accentText

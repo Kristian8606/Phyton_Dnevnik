@@ -183,17 +183,22 @@ class LedgerWindow(QObject):
         display = [_screen_row(row, ids) for row, ids in zip(day.rows, day.operation_ids)]
         font = QGuiApplication.font()
         font.setPixelSize(13)
-        text_metrics = QFontMetrics(font)
+        # Reserve enough space for both themes so switching themes keeps columns aligned.
+        font.setWeight(QFont.Weight.Light)
+        light_metrics = QFontMetrics(font)
+        font.setWeight(QFont.Weight.Normal)
+        normal_metrics = QFontMetrics(font)
         font.setWeight(QFont.Weight.DemiBold)
-        weight_metrics = QFontMetrics(font)
+        bold_metrics = QFontMetrics(font)
         font.setWeight(QFont.Weight.Normal)
         font.setPixelSize(11)
         price_metrics = QFontMetrics(font)
         self._widths = [col["width"] for col in QML_COLUMNS]
         for row in display:
             for index, cell in enumerate(row):
-                value_metrics = weight_metrics if QML_COLUMNS[index]["weight"] else text_metrics
-                width = value_metrics.horizontalAdvance(cell["text"]) + 14
+                other_metrics = bold_metrics if QML_COLUMNS[index]["weight"] else light_metrics
+                width = max(normal_metrics.horizontalAdvance(cell["text"]),
+                            other_metrics.horizontalAdvance(cell["text"])) + 14
                 if cell["price"]:
                     width += 4 + price_metrics.horizontalAdvance(cell["price"])
                 self._widths[index] = max(self._widths[index], width)
