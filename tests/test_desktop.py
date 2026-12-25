@@ -1203,7 +1203,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(sale_without_note.height(), plain.height())
                 plain_label = plain.childItems()[-1].childItems()[0].childItems()[0]
                 self.assertEqual(plain.height(), ceil(QFontMetricsF(plain_label.property("font")).height()) + 2)
-                self.assertEqual(plain_label.property("font").weight(), QFont.Weight.ExtraLight)
+                self.assertEqual(last_input.property("font").weight(), plain_label.property("font").weight())
                 self.assertEqual(plain_label.property("color").name(), "#000000")
                 self.assertEqual(last_input.property("color"), plain_label.property("color"))
                 self.assertGreater(sale.height(), plain.height())
@@ -1216,6 +1216,7 @@ class DesktopTests(unittest.TestCase):
                     weight_font = grams.property("font")
                     self.assertEqual(weight_font.pixelSize(), 13)
                     self.assertEqual(weight_font.weight(), QFont.Weight.Light)
+                    self.assertEqual(plain_label.property("font").weight(), weight_font.weight())
                     self.assertEqual(grams.property("color"), plain_label.property("color"))
                     self.assertEqual(price.property("text"), expected_price)
                     self.assertTrue(price.isVisible())

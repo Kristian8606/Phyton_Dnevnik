@@ -189,15 +189,16 @@ class LedgerWindow(QObject):
             font.setWeight(weight)
             return QFontMetrics(font)
 
-        value_metrics = metrics(QFont.Weight.ExtraLight), metrics(QFont.Weight.Normal)
-        weight_metrics = metrics(QFont.Weight.Light), metrics(QFont.Weight.DemiBold)
+        light = metrics(QFont.Weight.Light)
+        dark_value = metrics(QFont.Weight.Normal)
+        dark_weight = metrics(QFont.Weight.DemiBold)
         font.setWeight(QFont.Weight.Normal)
         font.setPixelSize(11)
         price_metrics = QFontMetrics(font)
         self._widths = [col["width"] for col in QML_COLUMNS]
         for row in display:
             for index, cell in enumerate(row):
-                light, dark = weight_metrics if QML_COLUMNS[index]["weight"] else value_metrics
+                dark = dark_weight if QML_COLUMNS[index]["weight"] else dark_value
                 width = max(light.horizontalAdvance(cell["text"]), dark.horizontalAdvance(cell["text"])) + 14
                 if cell["price"]:
                     width += 4 + price_metrics.horizontalAdvance(cell["price"])

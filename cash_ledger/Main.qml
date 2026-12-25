@@ -892,8 +892,8 @@ ApplicationWindow {
                         policy: tableScroll.contentWidth > tableScroll.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                     }
 
-                    FontMetrics { id: valueFont; font.pixelSize: 13; font.weight: win.dark ? Font.Normal : Font.ExtraLight }
-                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: win.dark ? Font.DemiBold : Font.Light }
+                    FontMetrics { id: valueFont; font.pixelSize: 13; font.weight: win.dark ? Font.Normal : Font.Light }
+                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: win.dark ? Font.DemiBold : valueFont.font.weight }
                     FontMetrics { id: detailFont; font.pixelSize: 11 }
 
                     Column {
