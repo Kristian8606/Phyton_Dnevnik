@@ -56,18 +56,21 @@ ApplicationWindow {
     readonly property color headerSurface: dark ? "#253c52" : "#eaf4fe"
     readonly property color line: dark ? "#3b556c" : "#c5d9ed"
     readonly property color thinLine: dark ? "#344c62" : "#d8e6f4"
-    readonly property color tableGrid: dark ? thinLine : "#eaeef1"
-    readonly property color tableDivider: dark ? line : "#dfe6ed"
+    readonly property color tableInk: dark ? ink : "#000000"
+    readonly property color tableAlternate: dark ? alternate : "#f7f7f7"
+    readonly property color tableGrid: dark ? thinLine : "#ebebeb"
+    readonly property color tableDivider: dark ? line : "#dedede"
     readonly property color accent: dark ? "#a2cdf7" : "#245d93"
     readonly property color accentText: dark ? "#102a43" : "#12314d"
     readonly property color cashBackdrop: dark ? "#224d74" : "#b6dcfc"
-    readonly property color balancePane: dark ? "#152c44" : "#e4f2ff"
+    readonly property color balanceStart: dark ? "#152c44" : "#0fd4f7"
+    readonly property color balanceEnd: dark ? balanceStart : "#368cbf"
     readonly property color actionFill: dark ? "#9dccf5" : "#acd6fa"
     readonly property color cashCardStart: dark ? "#2c608a" : "#d0eaff"
     readonly property color balanceLine: dark ? "#4d7293" : "#9bbbd8"
-    readonly property color balanceInk: dark ? "#f1f7ff" : "#183451"
-    readonly property color balanceMuted: dark ? "#b9d7f2" : "#3a5773"
-    readonly property color balanceDetail: dark ? "#a6c1dc" : "#526e86"
+    readonly property color balanceInk: dark ? "#f1f7ff" : "#00101c"
+    readonly property color balanceMuted: dark ? "#b9d7f2" : "#00182c"
+    readonly property color balanceDetail: dark ? "#a6c1dc" : "#031d34"
     readonly property color matchSurface: dark ? "#244b68" : "#dcedff"
     readonly property color matchEdge: dark ? "#8fcbfa" : "#2669a4"
     readonly property color positive: dark ? "#a6e1c4" : "#13614d"
@@ -637,7 +640,10 @@ ApplicationWindow {
                 parent: balanceScroll
                 anchors.fill: parent
                 z: -1
-                color: win.balancePane
+                gradient: Gradient {
+                    GradientStop { position: 0; color: win.balanceStart }
+                    GradientStop { position: 1; color: win.balanceEnd }
+                }
             }
 
             Column {
@@ -862,7 +868,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumWidth: 0
-            spacing: 6
+            spacing: 0
 
             Rectangle {
                 Layout.fillWidth: true
@@ -886,8 +892,8 @@ ApplicationWindow {
                         policy: tableScroll.contentWidth > tableScroll.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                     }
 
-                    FontMetrics { id: valueFont; font.pixelSize: 13; font.weight: win.dark ? Font.Normal : Font.Light }
-                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: win.dark ? Font.DemiBold : Font.Normal }
+                    FontMetrics { id: valueFont; font.pixelSize: 13; font.weight: win.dark ? Font.Normal : Font.ExtraLight }
+                    FontMetrics { id: weightFont; font.pixelSize: 13; font.weight: win.dark ? Font.DemiBold : Font.Light }
                     FontMetrics { id: detailFont; font.pixelSize: 11 }
 
                     Column {
@@ -1003,7 +1009,7 @@ ApplicationWindow {
                                             width: win.cellWidth(index)
                                             height: operationRow.height
                                             color: isSearchMatch ? win.matchSurface :
-                                                   (editClick.containsMouse ? win.positiveBg : (operation.index % 2 ? win.alternate : win.paper))
+                                                   (editClick.containsMouse ? win.positiveBg : (operation.index % 2 ? win.tableAlternate : win.paper))
                                             divided: index !== 0
                                             groupDivider: modelData.split
                                             Rectangle {
@@ -1036,6 +1042,7 @@ ApplicationWindow {
                                                         id: cellValue
                                                         height: parent.height
                                                         text: bodyCell.value.text
+                                                        color: win.tableInk
                                                         font: bodyCell.modelData.weight ? weightFont.font : valueFont.font
                                                     }
                                                     LedgerText {
@@ -1175,7 +1182,7 @@ ApplicationWindow {
                                         Accessible.name: qsTranslate("Dnevnik", inputCell.modelData.label)
                                         Accessible.description: invalid ? win.weightProblem : ""
                                         horizontalAlignment: inputCell.modelData.number ? Text.AlignRight : Text.AlignLeft
-                                        color: win.ink
+                                        color: win.tableInk
                                         selectedTextColor: win.accentText
                                         selectionColor: win.actionFill
                                         selectByMouse: true
@@ -1211,34 +1218,49 @@ ApplicationWindow {
                 }
             }
 
-            RowLayout {
+            Pane {
                 Layout.fillWidth: true
-                Layout.leftMargin: 6
-                Layout.rightMargin: 6
-                Layout.bottomMargin: 6
-                spacing: 12
+                padding: 6
+                background: Rectangle {
+                    visible: !win.dark
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: win.balanceEnd }
+                        GradientStop { position: 1; color: win.balanceStart }
+                    }
+                }
+                contentItem: RowLayout {
+                    spacing: 12
 
-                LedgerText {
-                    objectName: "weightWarning"
-                    Layout.fillWidth: true
-                    text: win.weightProblem || win.statusMessage
-                    color: win.weightProblem || win.statusError ? win.warningColor : win.muted
-                    wrapMode: Text.WordWrap
-                    Accessible.ignored: text === ""
-                }
-                LedgerButton {
-                    objectName: "beginPastEntry"
-                    visible: !win.controller.isToday
-                    Layout.preferredHeight: 28
-                    text: qsTr("Добави за %1…").arg(win.shortDate(win.controller.dateIso))
-                    onClicked: pastEntryWindow.openForSelectedDay()
-                }
-                LedgerButton {
-                    objectName: "saveOperationButton"
-                    Layout.preferredHeight: 28
-                    text: win.controller.isToday ? qsTr("Запиши") : qsTr("Запиши за днес")
-                    primary: true
-                    onClicked: win.submit(-1)
+                    LedgerText {
+                        objectName: "weightWarning"
+                        Layout.fillWidth: true
+                        readonly property bool warning: win.weightProblem !== "" || win.statusError
+                        text: win.weightProblem || win.statusMessage
+                        color: warning ? win.warningColor : (win.dark ? win.muted : win.balanceInk)
+                        padding: warning && !win.dark ? 4 : 0
+                        background: Rectangle {
+                            visible: parent.warning && !win.dark
+                            radius: 5
+                            color: win.paper
+                        }
+                        wrapMode: Text.WordWrap
+                        Accessible.ignored: text === ""
+                    }
+                    LedgerButton {
+                        objectName: "beginPastEntry"
+                        visible: !win.controller.isToday
+                        Layout.preferredHeight: 28
+                        text: qsTr("Добави за %1…").arg(win.shortDate(win.controller.dateIso))
+                        onClicked: pastEntryWindow.openForSelectedDay()
+                    }
+                    LedgerButton {
+                        objectName: "saveOperationButton"
+                        Layout.preferredHeight: 28
+                        text: win.controller.isToday ? qsTr("Запиши") : qsTr("Запиши за днес")
+                        primary: true
+                        onClicked: win.submit(-1)
+                    }
                 }
             }
         }
